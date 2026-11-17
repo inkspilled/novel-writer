@@ -86,7 +86,8 @@ class _CacheState:
 
 
 def simulate(project_dir: Path, project_info: dict, steps: list[WorkflowStep],
-             chapters: int, budget: int = 48_000, ttl_chapters: int = 0) -> list[CallRow]:
+             chapters: int, budget: int = 48_000, ttl_chapters: int = 0,
+             layout: str = "baseline") -> list[CallRow]:
     agents = load_agents()
 
     def agent_for(needs: str) -> BaseAgent | None:
@@ -100,6 +101,29 @@ def simulate(project_dir: Path, project_info: dict, steps: list[WorkflowStep],
                     system_prompt=cfg.get("system_prompt") or "",
                 ), None)
         return None
+
+    # P1 目标布局（提案 F1/F2）的离线近似：世界观+人物设定全文作为 L1 稳定区
+    # 挂在 system 尾部（跨章不变），替换掉每章检索各异的「规划文档相关片段」RAG 段。
+    l1_block = ""
+    if layout == "p1":
+        from src.novel_writer.core import project_io
+        parts = []
+        for name in ("世界观.md", "人物设定.md"):
+            text = project_io.read_md(Path(project_dir) / "planning" / name)
+            if text:
+                parts.append(f"### {name[:-3]}\n{text[:4000]}")
+        if parts:
+            l1_block = "=== 稳定设定（L1，跨章不变） ===\n" + "\n\n".join(parts)
+
+    def _strip_rag_fragments(context: str) -> str:
+        """移除「规划文档相关片段」段（P1 布局下由 L1 全文替代）。"""
+        marker = "=== 规划文档相关片段 ==="
+        idx = context.find(marker)
+        if idx < 0:
+            return context
+        # 段落到下一个顶层 === 标记为止
+        nxt = context.find("\n=== ", idx + len(marker))
+        return context[:idx] + (context[nxt + 1:] if nxt >= 0 else "")
 
     builder = ContextBuilder(Path(project_dir), project_info, max_context_tokens=budget)
     cache: dict[str, _CacheState] = {}
@@ -117,10 +141,13 @@ def simulate(project_dir: Path, project_info: dict, steps: list[WorkflowStep],
         if agent is None:
             return  # 无匹配智能体，不在基线内
         context = builder.build(list(step.input_files), n, step_id=step.id)
+        if layout == "p1":
+            context = _strip_rag_fragments(context)
         prompt = _format_prompt(step.prompt, project_info, n)
         # 仿真 BaseAgent._build_messages 的消息数组（不含 guard/工具块）
-        messages = [("system", agent.config.system_prompt + "\n\n" + context if context
-                     else agent.config.system_prompt)]
+        system_head = agent.config.system_prompt + ("\n\n" + l1_block if l1_block else "")
+        messages = [("system", system_head + "\n\n" + context if context
+                     else system_head)]
         keep_history = step.id not in NO_HISTORY_STEP_IDS
         if keep_history:
             messages.extend(agent.history)
@@ -166,12 +193,15 @@ def _common_token_prefix(prev: str, cur: str) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="离线缓存命中率模拟（当前布局基线）")
+    parser = argparse.ArgumentParser(description="离线缓存命中率模拟（当前布局基线 / P1 对照）")
     parser.add_argument("project_dir", help="项目目录")
     parser.add_argument("--chapters", type=int, default=20, help="模拟章数（默认 20）")
     parser.add_argument("--budget", type=int, default=48_000, help="上下文预算（默认与线上一致）")
     parser.add_argument("--ttl-chapters", type=int, default=0,
                         help="隔多少章后缓存视为过期；0=不过期（乐观）")
+    parser.add_argument("--layout", choices=("baseline", "p1"), default="baseline",
+                        help="baseline=当前布局；p1=L1 稳定区前置（世界观+人物设定全文，"
+                             "替换规划文档 RAG 片段段，提案 F1/F2 的离线近似）")
     args = parser.parse_args(argv)
 
     try:
@@ -192,7 +222,8 @@ def main(argv: list[str] | None = None) -> int:
 
     info = {**(project_io.load_meta(project_dir) or {}), "target_chapters": args.chapters}
     rows = simulate(project_dir, info, steps, args.chapters,
-                    budget=args.budget, ttl_chapters=args.ttl_chapters)
+                    budget=args.budget, ttl_chapters=args.ttl_chapters,
+                    layout=args.layout)
     if not rows:
         print("没有可模拟的 LLM 步骤（检查智能体技能是否匹配步骤 needs）")
         return 1
@@ -206,8 +237,8 @@ def main(argv: list[str] | None = None) -> int:
               f"{r.hit_tokens:>9} {r.hit_pct:>6.1f}%")
     overall = total_hit / total_in * 100 if total_in else 0.0
     print("-" * 60)
-    print(f"合计 {len(rows)} 次调用 · 输入 {total_in} tok · 命中 {total_hit} tok · "
-          f"整体命中率 {overall:.1f}%")
+    print(f"布局 {args.layout} · 合计 {len(rows)} 次调用 · 输入 {total_in} tok · "
+          f"命中 {total_hit} tok · 整体命中率 {overall:.1f}%")
     print("说明：伪 token 口径（CJK 字≈1）；真实命中以供应商返回的 cached_tokens 为准。")
     return 0
 
