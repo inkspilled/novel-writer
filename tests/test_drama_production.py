@@ -633,6 +633,33 @@ def test_recover_tasks_claims_finished_and_clears_dead(store, monkeypatch):
     assert "1:E01-S002" not in records
 
 
+def test_mark_recovered_clip_merges_existing_manifest(store):
+    """重认领（崩溃后重跑恢复）时已存在的 clips manifest 必须合并而非覆盖。
+
+    回归：seedance.py 此前没 import json，首次认领（manifest 不存在）能过，
+    重认领走到 json.loads 直接 NameError——这正是 recover_tasks 要服务的场景。
+    """
+    from src.novel_writer.core.drama_production import file_digest
+    from src.novel_writer.core.seedance import _mark_recovered_clip
+
+    existing = {"E01-S009": {"signature": "old-hash", "file": "old-digest"}}
+    store.videos_dir.mkdir(parents=True, exist_ok=True)
+    (store.videos_dir / "ep001_clips.json").write_text(
+        json.dumps(existing), encoding="utf-8")
+
+    clip_dir = store.episode_clip_dir(1)
+    clip_dir.mkdir(parents=True, exist_ok=True)
+    clip = clip_dir / "E01-S002.mp4"
+    clip.write_bytes(b"\x00\x00\x00\x18ftypisom")
+
+    _mark_recovered_clip(store, 1, "E01-S002", "hash-2", clip)
+
+    manifest = json.loads((store.videos_dir / "ep001_clips.json").read_text(encoding="utf-8"))
+    assert manifest["E01-S009"]["signature"] == "old-hash"  # 旧条目保留
+    assert manifest["E01-S002"] == {
+        "signature": "hash-2", "file": file_digest(clip), "recovered": True}
+
+
 def test_recover_tasks_reports_still_running(store, monkeypatch):
     from src.novel_writer.core.seedance import recover_tasks
     from src.novel_writer.core.seedance_tasks import SeedanceTasks
