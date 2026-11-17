@@ -272,6 +272,7 @@ class WorkflowMixin:
         if step_id in {
             "inspiration", "sim", "chapter_summary", "summary",
             "quality_check", "proofread", "review", "review_panel",
+            "outline_review",
             "world_state_update", "sediment",
         }:
             # 写作台只读页：工作流产出后刷新当前页，不打断写作

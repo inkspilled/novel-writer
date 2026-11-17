@@ -20,7 +20,7 @@ from src.novel_writer.core.workflow import (
 EXPECTED_DEFAULT_IDS = [
     "ideation", "outline", "characters", "world", "timeline",
     "main_plot", "sub_plot", "foreshadow", "chapter_outline", "fix_titles",
-    "inspiration", "sim", "character_panel", "chapter", "polish", "chapter_digest",
+    "inspiration", "sim", "character_panel", "outline_review", "chapter", "polish", "chapter_digest",
     "proofread", "toc", "chapter_summary", "quality_check",
     "world_state_update", "percept_extract", "seal_chapter", "offscreen_tick", "summary",
     "update_characters",
@@ -30,7 +30,7 @@ EXPECTED_DEFAULT_IDS = [
 
 EXPECTED_CONTINUE_IDS = [
     "fix_titles", "chapter_outline",
-    "inspiration", "sim", "character_panel", "chapter", "polish", "chapter_digest",
+    "inspiration", "sim", "character_panel", "outline_review", "chapter", "polish", "chapter_digest",
     "proofread", "toc", "chapter_summary", "quality_check",
     "world_state_update", "percept_extract", "seal_chapter", "offscreen_tick", "summary",
     "update_characters",
@@ -129,6 +129,7 @@ class TestBuiltinStepHandlers:
             "chapter_outline", "update_chapter_outline", "review_panel", "pov_sim",
             "character_panel",
             "percept_extract", "seal_chapter", "offscreen_tick", "chapter_digest",
+            "outline_review",
         }
 
     def test_digest_runs_after_polish_and_before_consumers(self):

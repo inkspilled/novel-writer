@@ -6,6 +6,7 @@ runner 通过注册表分发，替代原先的 if/elif 长链。
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import re
 from datetime import datetime
@@ -50,6 +51,8 @@ from .prompts import (
     build_chapter_outline_revise_prompt,
     build_chapter_summary_prompt,
     build_fix_titles_prompt,
+    build_outline_fix_prompt,
+    build_outline_review_prompt,
     build_proofread_batch_prompt,
     build_review_aggregate_prompt,
     build_review_batch_prompt,
@@ -1310,6 +1313,157 @@ async def _run_update_chapter_outline(runner: "WorkflowRunner", step: "WorkflowS
 
     project_io.write_md(out_path, merged)
     msg = f"细纲已修订（第{revise_from}–{revise_to}章，其余保留）"
+    logger.info(msg)
+    if runner.on_step_end:
+        runner.on_step_end(step.id, n, agent.title, msg)
+
+
+# ── 细纲审核（写正文前的花钱前把关） ──
+
+_OUTLINE_REVIEW_DIGEST_RE = re.compile(r"<!--\s*outline_digest:\s*([0-9a-f]+)\s*-->")
+_OUTLINE_REVIEW_ISSUES_MAX = 8   # 注入写作提示词的意见条数上限
+_OUTLINE_REVIEW_CAP = 1200       # 注入写作提示词的意见字符上限
+
+
+def _outline_review_report_path(project_dir, n: int):
+    return project_dir / "review" / f"细纲审核_第{n}章.md"
+
+
+def _outline_section_digest(section: str) -> str:
+    return hashlib.sha256(section.encode("utf-8")).hexdigest()
+
+
+def _normalize_outline_issues(raw) -> list[str]:
+    """审核 issues 归一化为一行一条：兼容 {"problem","fix"} 与纯字符串。"""
+    out: list[str] = []
+    for item in raw or []:
+        if isinstance(item, dict):
+            problem = str(item.get("problem", "")).strip()
+            fix = str(item.get("fix", "")).strip()
+            line = f"{problem}（建议：{fix}）" if problem and fix else (problem or fix)
+            if line:
+                out.append(line)
+        else:
+            text = str(item).strip()
+            if text:
+                out.append(text)
+    return out[:_OUTLINE_REVIEW_ISSUES_MAX]
+
+
+def _prev_chapter_summary(runner: "WorkflowRunner", n: int) -> str:
+    """上一章概要（承接基准）；没有已写章节或无概要时返回空。"""
+    prev = [c for c in _scan_nonempty_chapters(runner) if c["number"] < n]
+    if not prev:
+        return ""
+    last = prev[-1]
+    summary = project_io.read_md(
+        project_io.chapter_summary_path(runner.project_dir, last["number"], last["title"])
+    )
+    return summary[:600] if summary else ""
+
+
+@handler("outline_review")
+async def _run_outline_review(runner: "WorkflowRunner", step: "WorkflowStep", n: int):
+    """写正文前审核本章细纲，发现问题先自动修一轮再复审。
+
+    细纲错了改一句话，正文错了重写一章——这是流水线里最便宜的一道闸。
+    软闸：所有失败（无智能体/调用失败/返回非 JSON/修复拼接失败）都降级为
+    「带着问题写」，绝不阻断长跑；残留意见随报告注入写作提示词。
+    报告头部记细纲条目指纹，细纲未变时断点续跑直接复用。
+    """
+    outline_path = runner.project_dir / _OUTLINE_DOC
+    existing = project_io.read_md(outline_path) if outline_path.exists() else ""
+    if not existing.strip():
+        return
+    _, sections = parse_outline_sections(existing)
+    section = sections.get(n)
+    if not section:
+        logger.debug("第%d章没有细纲条目，细纲审核跳过", n)
+        return
+    section_digest = _outline_section_digest(section)
+    report_path = _outline_review_report_path(runner.project_dir, n)
+    if report_path.exists():
+        m = _OUTLINE_REVIEW_DIGEST_RE.search(project_io.read_md(report_path))
+        if m and m.group(1) == section_digest:
+            logger.debug("第%d章细纲未变化，审核报告仍有效，跳过", n)
+            return
+
+    agent = runner.find_agent(step.needs) if step.needs else None
+    agent = agent or _fallback_agent(runner, (SKILL_REVIEW,))
+    if not agent:
+        return
+    if runner.on_step_start:
+        runner.on_step_start(step.id, n, agent.title)
+
+    prev_summary = _prev_chapter_summary(runner, n)
+    brief = _planning_brief(runner, cap=2000)
+    prior_beats = _prior_beats_block(existing, n, cap=800)
+    next_section = sections.get(n + 1, "")
+
+    async def _ask(prompt: str):
+        agent.clear_history()
+        # 细纲条目只有 3–5 行，审核 JSON 与修订条目都很小，2048 足够
+        resp = await agent.run(prompt, thinking="off", keep_history=False, max_tokens=2048)
+        return (resp.content or "").strip()
+
+    try:
+        review = extract_json_object(await _ask(build_outline_review_prompt(
+            n, section, prev_summary=prev_summary, planning_brief=brief,
+            prior_beats=prior_beats, next_section=next_section,
+        )))
+    except Exception as e:
+        logger.warning("第%d章细纲审核调用失败，写作照常进行: %s", n, e)
+        return
+    if not isinstance(review, dict):
+        logger.debug("第%d章细纲审核返回非 JSON，跳过（下次运行重审）", n)
+        return
+    issues = _normalize_outline_issues(review.get("issues"))
+
+    status = "通过（无实质问题）"
+    final_section = section
+    if issues:
+        status = "发现问题（写作时按意见规避）"
+        # 自动修一轮：只改本章条目；拼接失败保留原文，意见照常注入
+        try:
+            fixed_text = clean_outline_text(await _ask(build_outline_fix_prompt(
+                n, section, issues, prev_summary=prev_summary,
+                prior_beats=prior_beats, next_section=next_section,
+            )))
+            _, fixed_sections = parse_outline_sections(fixed_text)
+            if n in fixed_sections:
+                project_io.write_md(outline_path, splice_outline(existing, n, n, fixed_text))
+                final_section = fixed_sections[n]
+                try:
+                    recheck = extract_json_object(await _ask(build_outline_review_prompt(
+                        n, final_section, prev_summary=prev_summary, planning_brief=brief,
+                        prior_beats=prior_beats, next_section=next_section,
+                    )))
+                    if isinstance(recheck, dict) and not _normalize_outline_issues(recheck.get("issues")):
+                        issues = []
+                        status = "已自动修订并复审通过"
+                    elif isinstance(recheck, dict):
+                        issues = _normalize_outline_issues(recheck.get("issues"))
+                        status = "已自动修订，仍有问题（写作时按意见规避）"
+                    else:
+                        status = "已自动修订（复审未产出，写作时按意见自查）"
+                except Exception as e:
+                    logger.warning("第%d章细纲复审失败，按修订前意见注入: %s", n, e)
+                    status = "已自动修订（复审未完成，写作时按意见自查）"
+            else:
+                logger.warning("第%d章细纲修复未返回本章条目，保留原文", n)
+        except ValueError as e:
+            logger.warning("第%d章细纲修复拼接失败，保留原文: %s", n, e)
+        except Exception as e:
+            logger.warning("第%d章细纲修复调用失败，保留原文: %s", n, e)
+
+    issue_block = "\n".join(f"- {line}" for line in issues) if issues else "- 无"
+    project_io.write_md(report_path, (
+        f"# 细纲审核 · 第{n}章\n\n"
+        f"<!-- outline_digest: {_outline_section_digest(final_section)} -->\n\n"
+        f"## 结论\n{status}\n\n"
+        f"## 问题清单\n{issue_block}\n"
+    ))
+    msg = f"第{n}章细纲审核: {status}"
     logger.info(msg)
     if runner.on_step_end:
         runner.on_step_end(step.id, n, agent.title, msg)

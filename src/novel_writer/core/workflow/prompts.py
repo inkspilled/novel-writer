@@ -458,3 +458,78 @@ def build_chapter_outline_revise_prompt(
         f"=== 最近剧情（第 1–{n} 章摘要） ===\n{recent_summaries}\n\n"
         f"请只输出第 {start_ch}–{end_ch} 章修订后的细纲。"
     )
+
+
+# ── 细纲审核（写正文前的花钱前把关） ──
+# 错误越晚发现越贵：细纲错了改一句话，正文错了重写一章。写正文前先审细纲，
+# 能自动修的自动修，修不了的把意见带进写作提示词，让写手落笔时就规避。
+
+
+def build_outline_review_prompt(
+    n: int,
+    section: str,
+    prev_summary: str = "",
+    planning_brief: str = "",
+    prior_beats: str = "",
+    next_section: str = "",
+) -> str:
+    """写正文前审核本章细纲：只挑写手按细纲写会写坏的问题。
+
+    审的是「执行层」漏洞（承接/铺垫/设定冲突/凭空出现），不是审美偏好；
+    没有实质问题时必须明确通过，避免审核者为了显职而硬挑毛病。
+    """
+    parts = [
+        f"你是小说细纲审核。第 {n} 章马上要按下面这份细纲写正文，请在动笔前把关。\n"
+        "只挑「照这份细纲写，正文一定会出问题」的执行层漏洞：\n"
+        "1. 承接断裂：与上一章结尾/概要对不上，或细纲开头凭空开启新场景\n"
+        "2. 人物没铺垫：新角色/新能力无铺垫就出场，或与人物设定（性格、动机、实力）冲突\n"
+        "3. 设定冲突：与世界观、大纲、故事线台账矛盾\n"
+        "4. 凭空出现：道具、情报、地点在细纲里无来源地被使用\n"
+        "5. 伏笔错位：台账安排在本章回收/埋设的伏笔，细纲完全没安排\n"
+        "6. 因果跳步：转折缺中间步骤，一章内塞了不相关的多个转折\n"
+        "审美偏好、文笔、细节丰富度不在审核范围；没有实质问题时必须通过。\n\n"
+        "【输出格式】只输出一个 JSON 对象，不要思考过程：\n"
+        '{"verdict": "pass 或 issues", "issues": [{"problem": "问题（引用细纲原文）", "fix": "怎么改（一句话）"}]}\n'
+        '通过时 issues 为空数组。\n',
+        f"=== 本章细纲（第 {n} 章，被审对象） ===\n{section}",
+    ]
+    if prev_summary:
+        parts.append(f"=== 上一章概要（承接基准） ===\n{prev_summary}")
+    if prior_beats:
+        parts.append(f"=== 前文细纲尾部（衔接基准） ===\n{prior_beats}")
+    if planning_brief:
+        parts.append(f"=== 规划参考 ===\n{planning_brief}")
+    if next_section:
+        parts.append(f"=== 下一章细纲（改完必须还能接上） ===\n{next_section}")
+    return "\n\n".join(parts)
+
+
+def build_outline_fix_prompt(
+    n: int,
+    section: str,
+    issues: list[str],
+    prev_summary: str = "",
+    prior_beats: str = "",
+    next_section: str = "",
+) -> str:
+    """按审核意见修订本章细纲条目：只修执行层，不改事件走向。"""
+    issue_lines = "\n".join(f"- {issue}" for issue in issues)
+    parts = [
+        f"你是小说结构策划。第 {n} 章的细纲被审核出了问题，请修订这一个章节的细纲条目。\n\n"
+        "【规则】\n"
+        "1. 只修执行层漏洞（补铺垫、修承接、给道具和情报来源、调整因果步骤），"
+        "事件走向、转折方向、章末钩子的悬念目标不得改变\n"
+        "2. 修订后必须仍能与上一章结尾和下一章细纲自然衔接\n"
+        "3. 保持格式：## 第N章 标题 + 三行要点（事件 / 转折冲突 / 章末钩子）\n"
+        f"4. 只输出第 {n} 章这一个条目，不要输出其他章节\n\n"
+        f"=== 审核意见（逐条落实） ===\n{issue_lines}\n\n"
+        f"=== 当前细纲（第 {n} 章，供你改写） ===\n{section}",
+    ]
+    if prev_summary:
+        parts.append(f"=== 上一章概要（承接基准） ===\n{prev_summary}")
+    if prior_beats:
+        parts.append(f"=== 前文细纲尾部（衔接基准） ===\n{prior_beats}")
+    if next_section:
+        parts.append(f"=== 下一章细纲（改完必须还能接上） ===\n{next_section}")
+    parts.append(f"\n请只输出第 {n} 章修订后的细纲条目。")
+    return "\n\n".join(parts)

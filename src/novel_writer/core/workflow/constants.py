@@ -10,7 +10,7 @@ SKILL_TYPO_CHECK = "错别字检查"  # 错别字检查
 # ── 章节循环中的定时步骤分组 ──
 
 # 章前触发（写作前注入）
-PRE_CHAPTER_PERIODIC_IDS = ("inspiration", "sim", "pov_sim", "character_panel")
+PRE_CHAPTER_PERIODIC_IDS = ("inspiration", "sim", "pov_sim", "character_panel", "outline_review")
 
 # 章后触发（写作后沉淀）
 POST_CHAPTER_PERIODIC_IDS = (

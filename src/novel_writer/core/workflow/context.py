@@ -618,6 +618,12 @@ class ContextBuilder:
             if inspiration:
                 parts.append(f"=== 灵感 ===\n{inspiration}")
 
+        # 细纲审核意见（outline_review 步骤残留问题，写手落笔时规避）
+        if step_id == "chapter":
+            review_text = self._load_outline_review(n)
+            if review_text:
+                parts.append(f"=== 细纲审核意见 ===\n{review_text}")
+
         tick_text = self._load_offscreen_tick(n)
         if tick_text:
             parts.append(f"=== 离场角色近况（作者参考） ===\n{tick_text}")
@@ -855,6 +861,43 @@ class ContextBuilder:
             if text:
                 return text
         return ""
+
+    def _load_outline_review(self, n: int) -> str:
+        """加载本章细纲审核意见（outline_review 步骤的报告）。
+
+        只取残留问题清单；报告头记细纲条目指纹，条目已变（手工改过/
+        滚动修订过）的旧报告不再注入，宁可少一条意见也不注入过时的。
+        """
+        report_path = self.project_dir / "review" / f"细纲审核_第{n}章.md"
+        if not report_path.exists():
+            return ""
+        report = project_io.read_md(report_path)
+        if not report:
+            return ""
+        # 指纹校验：与当前细纲条目比对（懒导入避免与 builtin_steps 循环依赖）
+        m = re.search(r"<!--\s*outline_digest:\s*([0-9a-f]+)\s*-->", report)
+        if m:
+            import hashlib
+            from .builtin_steps import parse_outline_sections
+            outline_path = self.project_dir / "planning" / "章节细纲.md"
+            outline = project_io.read_md(outline_path) if outline_path.exists() else ""
+            _, sections = parse_outline_sections(outline)
+            section = sections.get(n)
+            if section is None or hashlib.sha256(
+                    section.encode("utf-8")).hexdigest() != m.group(1):
+                return ""
+        else:
+            # 旧格式报告没有指纹，视为过时
+            return ""
+        if "## 问题清单" not in report:
+            return ""
+        issues_block = report.split("## 问题清单", 1)[1]
+        lines = [ln for ln in issues_block.splitlines()
+                 if ln.strip().startswith("- ") and ln.strip() != "- 无"]
+        if not lines:
+            return ""
+        text = "\n".join(lines).strip()
+        return text[:1200]
 
     def _add_recent_chapters(self, parts: list[str], n: int):
         chapters_dir = self.project_dir / project_io.CHAPTERS_DIR
