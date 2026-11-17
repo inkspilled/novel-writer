@@ -207,9 +207,17 @@ def track_subplots(mem: MemoryScratchpad, chapter: int, content: str):
                     break
 
 
-def track_all(mem: MemoryScratchpad, chapter: int, content: str):
-    """一次性提取所有四维数据。维度间相互隔离：单维异常不影响其他维度。"""
-    for tracker in (track_resources, track_emotions, track_info_boundary, track_subplots):
+def track_all(mem: MemoryScratchpad, chapter: int, content: str, skip_resources: bool = False):
+    """一次性提取所有四维数据。维度间相互隔离：单维异常不影响其他维度。
+
+    skip_resources：LLM 沉淀主通道已产出资源账本时跳过正则资源维
+    （语义提取比关键词准），其余三维不受影响。
+    """
+    trackers = [
+        tracker for tracker in (track_resources, track_emotions, track_info_boundary, track_subplots)
+        if not (skip_resources and tracker is track_resources)
+    ]
+    for tracker in trackers:
         try:
             tracker(mem, chapter, content)
         except Exception as e:

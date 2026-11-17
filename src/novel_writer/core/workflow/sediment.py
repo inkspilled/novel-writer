@@ -85,10 +85,12 @@ def sediment_chapter(project_dir, chapter: int, content: str, llm_data: dict | N
     except Exception as e:
         logger.debug("时间线记忆同步失败（忽略）: %s", e)
 
-    # 四维追踪：资源/情感/信息边界/支线
+    # 四维追踪：资源/情感/信息边界/支线。
+    # 资源维已有 LLM 主通道产出时跳过正则（语义提取比关键词准），其余三维仍靠正则。
     try:
         from ..chapter_tracker import track_all
-        track_all(mem, chapter, content)
+        llm_resources = bool(llm_data and llm_data.get("resources"))
+        track_all(mem, chapter, content, skip_resources=llm_resources)
     except Exception as e:
         logger.debug("章节四维追踪失败: %s", e)
 
@@ -140,6 +142,37 @@ def apply_llm_sediment(mem, chapter: int, data: dict):
             source_chapter=chapter,
             payload={"source": "llm"},
         ))
+
+    # 资源账本（四维之一）：写法与正则通道 chapter_tracker._upsert_gain 同约定
+    # （aspect=持有:/失去:，payload.action），保证两个通道的条目可互相识别。
+    for item in data.get("resources") or []:
+        if not isinstance(item, dict):
+            continue
+        subj = _clean(item.get("subject"), 20)
+        item_name = _clean(item.get("item"), 20)
+        action = _clean(item.get("action"), 2)
+        if not subj or not item_name or action not in ("获得", "失去"):
+            continue
+        giver = _clean(item.get("from"), 12)
+        if action == "获得":
+            suffix = f"（{giver}所给）" if giver else ""
+            mem.upsert(MemoryItem(
+                category="resources",
+                subject=subj,
+                aspect=f"持有:{item_name}",
+                value=f"获得「{item_name}」{suffix}",
+                source_chapter=chapter,
+                payload={"action": "获得", "item": item_name, "source": "llm"},
+            ))
+        else:
+            mem.upsert(MemoryItem(
+                category="resources",
+                subject=subj,
+                aspect=f"失去:{item_name}",
+                value=f"失去「{item_name}」",
+                source_chapter=chapter,
+                payload={"action": "失去", "item": item_name, "source": "llm"},
+            ))
 
     for i, item in enumerate(data.get("open_loops") or [], 1):
         val = _clean(item.get("value"), 60) if isinstance(item, dict) else _clean(item, 60)
