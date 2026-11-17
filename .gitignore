@@ -16,3 +16,4 @@ logs/
 logo.ico
 output/
 .zcode/
+.automation.lock
