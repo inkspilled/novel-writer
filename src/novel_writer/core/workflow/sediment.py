@@ -86,11 +86,14 @@ def sediment_chapter(project_dir, chapter: int, content: str, llm_data: dict | N
         logger.debug("时间线记忆同步失败（忽略）: %s", e)
 
     # 四维追踪：资源/情感/信息边界/支线。
-    # 资源维已有 LLM 主通道产出时跳过正则（语义提取比关键词准），其余三维仍靠正则。
+    # 资源、情感两维已有 LLM 主通道产出时跳过正则（语义提取比关键词准），其余仍靠正则。
     try:
         from ..chapter_tracker import track_all
-        llm_resources = bool(llm_data and llm_data.get("resources"))
-        track_all(mem, chapter, content, skip_resources=llm_resources)
+        track_all(
+            mem, chapter, content,
+            skip_resources=bool(llm_data and llm_data.get("resources")),
+            skip_emotions=bool(llm_data and llm_data.get("emotions")),
+        )
     except Exception as e:
         logger.debug("章节四维追踪失败: %s", e)
 
@@ -173,6 +176,26 @@ def apply_llm_sediment(mem, chapter: int, data: dict):
                 source_chapter=chapter,
                 payload={"action": "失去", "item": item_name, "source": "llm"},
             ))
+
+    # 情感弧线（四维之二）：与正则通道 track_emotions 同约定
+    # （aspect=第{n}章情绪），value 可带触发原因，写作上下文按 subject 直接展示。
+    for item in data.get("emotions") or []:
+        if not isinstance(item, dict):
+            continue
+        subj = _clean(item.get("subject"), 20)
+        emotion = _clean(item.get("emotion"), 8)
+        if not subj or not emotion:
+            continue
+        reason = _clean(item.get("reason"), 40)
+        value = f"{emotion}（{reason}）" if reason else emotion
+        mem.upsert(MemoryItem(
+            category="emotional_arcs",
+            subject=subj,
+            aspect=f"第{chapter}章情绪",
+            value=value,
+            source_chapter=chapter,
+            payload={"emotion": emotion, "source": "llm"},
+        ))
 
     for i, item in enumerate(data.get("open_loops") or [], 1):
         val = _clean(item.get("value"), 60) if isinstance(item, dict) else _clean(item, 60)
