@@ -182,7 +182,7 @@ novel-writer/
 
 ### 工作流引擎 (`core/workflow/`) → [docs/工作流引擎算法.md](docs/工作流引擎算法.md)
 
-五模式（NEW_BOOK / NEW_BOOK_PLANNING / CONTINUE / FILL_GAPS / VALIDATE）由共享步骤列表组合。支持 `every` 定时、`repeat` 循环、断点恢复、智能跳过，以及步骤级 `retry/timeout/depends_on`。特殊步骤（toc / fix_titles / chapter_summary / world_state_update / quality_check / proofread / review / review_panel / 细纲）走 `BUILTIN_STEP_HANDLERS` 注册表，不走标准 LLM 路径。
+五模式（NEW_BOOK / NEW_BOOK_PLANNING / CONTINUE / FILL_GAPS / VALIDATE）由共享步骤列表组合。支持 `every` 定时、`repeat` 循环、断点恢复、智能跳过，以及步骤级 `retry/timeout/depends_on`。特殊步骤（toc / fix_titles / chapter_summary / world_state_update / quality_check / proofread / review / review_panel / outline_review 细纲审核 / 细纲生成与滚动修订）走 `BUILTIN_STEP_HANDLERS` 注册表，不走标准 LLM 路径。
 
 **故事线反哺**：`world_state_update` 与每章写后沉淀完成后调用
 `runner._sync_story_ledger(n)`（纯规则、零 LLM），把伏笔/支线/时间线对账进
@@ -222,7 +222,7 @@ novel-writer/
 
 ### 写后沉淀 (`core/workflow/sediment.py`) → [docs/写后沉淀算法.md](docs/写后沉淀算法.md)
 
-每章写完自动抽取：状态变化 / 伏笔 / 章节事件 / 四维追踪 → 记忆；追读力分析落盘。
+每章写完自动抽取：状态变化 / 资源账本 / 情感弧线 / 信息边界 / 支线（四维为 LLM 主通道，正则兜底）/ 伏笔 / 章节事件 → 记忆；追读力分析落盘。
 
 ### 角色推演 (`core/character_sim.py`) → [docs/角色推演算法.md](docs/角色推演算法.md)
 
