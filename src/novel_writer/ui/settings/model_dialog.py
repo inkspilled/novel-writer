@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QWidget,
     QLabel, QLineEdit, QComboBox, QPushButton, QFormLayout,
     QGroupBox, QMessageBox, QSpinBox, QListWidget,
-    QListWidgetItem, QInputDialog, QScrollArea, QFileDialog,
+    QInputDialog, QScrollArea,
 )
 from PySide6.QtCore import Qt, QTimer
 

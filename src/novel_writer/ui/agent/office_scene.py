@@ -214,7 +214,6 @@ class _AgentCard(QFrame):
         fg2 = self._tok("fg2", fg)
         fg3 = self._tok("fg3", fg2)
         accent = self._tok("accent", fg)
-        accent_hover = self._tok("accent_hover", accent)
         accent_bg = self._tok("accent_bg", "transparent")
 
         slot = self._slot
@@ -245,23 +244,6 @@ class _AgentCard(QFrame):
         else:
             status_color = fg2
         task_color = fg2 if slot.task_desc else fg3
-
-        # 状态点颜色只从主题 token（以及传入的 Agent 自身颜色）取
-        if state == AgentState.WORKING:
-            dot_color = accent
-        elif state == AgentState.WAITING:
-            dot_color = accent_hover
-        elif state == AgentState.DONE:
-            dot_color = accent
-        elif state == AgentState.ERROR:
-            dot_color = slot.color or accent
-        else:  # IDLE / SLACKING
-            dot_color = fg3
-
-        if state == AgentState.WAITING:
-            dot_bg, dot_border = "transparent", f"1px solid {dot_color}"
-        else:
-            dot_bg, dot_border = dot_color, "none"
 
         emoji_bg = _rgba(slot.color, 0.14, accent)
 

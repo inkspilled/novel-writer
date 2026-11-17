@@ -9,7 +9,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QThread, Signal
 
-from ...core.comfyui import ComfyUIClient, ComfyError
+from ...core.comfyui import ComfyError
 from ...core.drama import (
     ASSET_PROMPT_PLANS, FULLBODY_VIEWS, MAKEUP_VIEWS, PROP_VIEWS,
     DramaStore, asset_canvas, asset_seed,

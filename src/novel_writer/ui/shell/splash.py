@@ -10,7 +10,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer, QRectF
 from PySide6.QtGui import (
-    QPainter, QColor, QLinearGradient, QFont, QPixmap, QPen, QPainterPath,
+    QPainter, QColor, QLinearGradient, QFont, QPixmap, QPainterPath,
 )
 from PySide6.QtWidgets import QWidget, QApplication
 

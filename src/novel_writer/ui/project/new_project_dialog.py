@@ -8,7 +8,7 @@ from pathlib import Path
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
     QTextEdit, QComboBox, QSpinBox, QPushButton, QFileDialog,
-    QGroupBox, QFormLayout, QInputDialog, QMessageBox, QWidget,
+    QGroupBox, QFormLayout, QMessageBox, QWidget,
     QScrollArea,
 )
 from PySide6.QtCore import Qt, Signal, QThread
@@ -132,9 +132,9 @@ class _AIWorker(QThread):
             if loop:
                 # 清掉残留任务再关 loop，消灭 "Task was destroyed but it is pending"
                 try:
-                    pending = [t for t in asyncio.all_tasks(loop) if not t.done()]
-                    for t in pending:
-                        t.cancel()
+                    pending = [task for task in asyncio.all_tasks(loop) if not task.done()]
+                    for task in pending:
+                        task.cancel()
                     if pending:
                         loop.run_until_complete(
                             asyncio.gather(*pending, return_exceptions=True)

@@ -12,7 +12,7 @@ from ...core.comfyui import ComfyError
 from ...core.drama import FULLBODY_VIEWS, MAKEUP_VIEWS, PROP_VIEWS, asset_seed, build_shot_video_prompt
 from ...core.drama_library import MATCHABLE_SOURCES
 from ...core.drama_records import (
-    clear_failures, failures_summary, record_failure, record_generation,
+    clear_failures, record_failure, record_generation,
 )
 from ...core.drama_scene import SCENE_VIEWS, scene_view_for_shot
 from ...core.drama_four_thread import (

@@ -5,7 +5,7 @@ from functools import partial
 
 from PySide6.QtWidgets import QLabel
 from PySide6.QtGui import QAction, QKeySequence, QPixmap
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt
 
 from ..common.styles import build_style
 from ...locales import t, set_language

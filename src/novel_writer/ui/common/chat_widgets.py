@@ -89,8 +89,8 @@ class ChatMessage(QFrame):
             self._bubble.setStyleSheet(
                 f"QFrame {{ background-color: {accent}; border-radius: 14px; }}")
             self._label.setStyleSheet(
-                f"QLabel {{ color: #ffffff; background: transparent; border: none; "
-                f"font-size: 13px; }}")
+                "QLabel {{ color: #ffffff; background: transparent; border: none; "
+                "font-size: 13px; }}")
             self._fg = "#ffffff"
         else:
             self._bubble.setStyleSheet(

@@ -8,18 +8,14 @@ from PySide6.QtWidgets import QInputDialog, QMessageBox, QDialog
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 
-from ..editor.editor_panel import PLANNING_DOCS
 from ..project.project_dialogs import OpenProjectDialog
-from ..project.new_project_dialog import NewProjectDialog
 from ..drama.drama_worker import DramaAIWorker, NEEDS_LLM_TASKS
 from ..drama.drama_mode_dialog import DramaModeDialog
 from ...models.project import Project
-from ...models.chapter import Chapter
 from ...core import project_io
 from ...core.app_config import PROJECTS_DIR, safe_project_dirname
 from ...core.meme_style import DEFAULT_MEME_LEVEL
 from ...core.narrative_voice import DEFAULT_VOICE
-from ...core.exporter import Exporter
 from ...locales import t
 from ...core.logger import get_logger
 
@@ -144,7 +140,6 @@ class ProjectMixin:
             for c in self.project.chapters
         ]
         current_chapter = getattr(self.editor, "_current_chapter", None)
-        workspace = self.drama_workspace
         current_episode = int(current_episode) if current_episode else self._current_drama_episode()
         project_info = {
             "title": self.project.title,
@@ -386,7 +381,7 @@ class ProjectMixin:
         ideation_content += f"## 规划方向\n\n{data['direction']}\n\n"
         if data["synopsis"]:
             ideation_content += f"## 简介\n\n{data['synopsis']}\n\n"
-        ideation_content += f"## 基本信息\n\n"
+        ideation_content += "## 基本信息\n\n"
         ideation_content += f"- 题材：{data['genre']}\n"
         ideation_content += f"- 风格：{data['style']}\n"
         ideation_content += f"- 目标字数：{data['target_words']:,}\n"
