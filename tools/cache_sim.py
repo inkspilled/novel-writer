@@ -38,7 +38,7 @@ sys.path.insert(0, str(REPO_ROOT))
 from src.novel_writer.core.agents import load_agents  # noqa: E402
 from src.novel_writer.core.agents.base import AgentConfig, BaseAgent  # noqa: E402
 from src.novel_writer.core.workflow.constants import NO_HISTORY_STEP_IDS  # noqa: E402
-from src.novel_writer.core.workflow.context import ContextBuilder, estimate_tokens  # noqa: E402
+from src.novel_writer.core.workflow.context import ContextBuilder  # noqa: E402
 from src.novel_writer.core.workflow.definition import _CYCLE_STEPS, WorkflowStep  # noqa: E402
 
 BLOCK = 64  # DeepSeek 前缀缓存按 64 token 块命中
@@ -105,44 +105,55 @@ def simulate(project_dir: Path, project_info: dict, steps: list[WorkflowStep],
     cache: dict[str, _CacheState] = {}
     rows: list[CallRow] = []
 
+    # 章节循环：chapter（repeat 驱动）与 every>0 周期步骤逐章跑；
+    # 其余 every==0 步骤（如 review 全书审核）与线上 runner 一致，循环末只跑一次
+    _per_chapter = lambda s: s.id == "chapter" or s.every > 0
+    _final_only = [s for s in steps if not _per_chapter(s)]
+
+    def _replay(n: int, step) -> None:
+        if not step.prompt or not step.output:
+            return  # 内置步骤（handler 管产物，组装不可复用），不在基线内
+        agent = agent_for(step.needs) if step.needs else None
+        if agent is None:
+            return  # 无匹配智能体，不在基线内
+        context = builder.build(list(step.input_files), n, step_id=step.id)
+        prompt = _format_prompt(step.prompt, project_info, n)
+        # 仿真 BaseAgent._build_messages 的消息数组（不含 guard/工具块）
+        messages = [("system", agent.config.system_prompt + "\n\n" + context if context
+                     else agent.config.system_prompt)]
+        keep_history = step.id not in NO_HISTORY_STEP_IDS
+        if keep_history:
+            messages.extend(agent.history)
+        messages.append(("user", prompt))
+
+        serialized = "".join(role + "\x00" + content + "\x01" for role, content in messages)
+        in_tokens = pseudo_tokens(serialized)
+
+        state = cache.setdefault(agent.name, _CacheState())
+        expired = ttl_chapters > 0 and state.chapter >= 0 and n - state.chapter > ttl_chapters
+        if expired:
+            state.prefix = ""
+        common = _common_token_prefix(state.prefix, serialized)
+        hit = (common // BLOCK) * BLOCK
+        rows.append(CallRow(chapter=n, step=step.id, agent=agent.name,
+                            in_tokens=in_tokens, hit_tokens=hit))
+        state.prefix = serialized
+        state.chapter = n
+
+        # 历史回灌：assistant 回复取输出文件（真实项目有；否则空串占位）
+        if keep_history:
+            out_rel = step.output.replace("{n}", str(n))
+            out_path = Path(project_dir) / out_rel
+            answer = out_path.read_text(encoding="utf-8", errors="replace") if out_path.exists() else ""
+            agent.history.append(("user", prompt))
+            agent.history.append(("assistant", answer))
+
     for n in range(1, chapters + 1):
         for step in steps:
-            if step.every > 0 and n % step.every != 0:
-                continue
-            agent = agent_for(step.needs) if step.needs else None
-            if agent is None:
-                continue  # 内置步骤/无匹配智能体，不在基线内
-            context = builder.build(list(step.input_files), n, step_id=step.id)
-            prompt = _format_prompt(step.prompt, project_info, n)
-            # 仿真 BaseAgent._build_messages 的消息数组（不含 guard/工具块）
-            messages = [("system", agent.config.system_prompt + "\n\n" + context if context
-                         else agent.config.system_prompt)]
-            keep_history = step.id not in NO_HISTORY_STEP_IDS
-            if keep_history:
-                messages.extend(agent.history)
-            messages.append(("user", prompt))
-
-            serialized = "".join(role + "\x00" + content + "\x01" for role, content in messages)
-            in_tokens = pseudo_tokens(serialized)
-
-            state = cache.setdefault(agent.name, _CacheState())
-            expired = ttl_chapters > 0 and state.chapter >= 0 and n - state.chapter > ttl_chapters
-            if expired:
-                state.prefix = ""
-            common = _common_token_prefix(state.prefix, serialized)
-            hit = (common // BLOCK) * BLOCK
-            rows.append(CallRow(chapter=n, step=step.id, agent=agent.name,
-                                in_tokens=in_tokens, hit_tokens=hit))
-            state.prefix = serialized
-            state.chapter = n
-
-            # 历史回灌：assistant 回复取输出文件（真实项目有；否则空串占位）
-            if keep_history:
-                out_rel = step.output.replace("{n}", str(n))
-                out_path = Path(project_dir) / out_rel
-                answer = out_path.read_text(encoding="utf-8", errors="replace") if out_path.exists() else ""
-                agent.history.append(("user", prompt))
-                agent.history.append(("assistant", answer))
+            if _per_chapter(step):
+                _replay(n, step)
+    for step in _final_only:
+        _replay(chapters, step)
     return rows
 
 
