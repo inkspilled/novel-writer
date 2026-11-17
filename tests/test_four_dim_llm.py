@@ -175,3 +175,76 @@ def test_digest_prompt_has_emotions_schema():
     prompt = build_chapter_digest_prompt(5, "正文")
     assert '"emotions"' in prompt
     assert "实际表现出的情绪" in prompt
+
+
+# ── 信息边界（四维之三） ──
+
+
+def test_apply_llm_info_boundary_known_and_unknown(project_dir):
+    """已知/未知两路：aspect 与 payload.hidden 与正则通道同约定。"""
+    mem = MemoryScratchpad(project_dir)
+    apply_llm_sediment(mem, 5, {"info_boundary": [
+        {"subject": "苏婉", "known": True, "info": "凌尘的真实身份是皇子"},
+        {"subject": "凌尘", "known": True, "info": "密令内容", "from": "老掌柜"},
+        {"subject": "老王", "known": False, "info": "养气丹已被调包"},
+    ]})
+    items = mem.get_active("info_boundary")
+    by_key = {(i["subject"], i["aspect"]): i for i in items}
+
+    assert by_key[("苏婉", "已知信息")]["value"] == "凌尘的真实身份是皇子"
+    told = by_key[("凌尘", "已知信息")]
+    assert told["payload"]["from"] == "老掌柜"
+    unknown = by_key[("老王", "未知信息")]
+    assert unknown["payload"]["hidden"] is True
+
+
+def test_apply_llm_info_boundary_rejects_garbage(project_dir):
+    """LLM 输出不可信：缺 info / known 缺失或非布尔（含无法解析的字符串）一律跳过。"""
+    mem = MemoryScratchpad(project_dir)
+    apply_llm_sediment(mem, 5, {"info_boundary": [
+        {"subject": "苏婉", "known": True},
+        {"known": False, "info": "某事"},
+        {"subject": "凌尘", "info": "某事"},
+        {"subject": "凌尘", "known": "不知道", "info": "某事"},
+        {"subject": "苏婉", "known": True, "info": "有效信息"},
+    ]})
+    items = mem.get_active("info_boundary")
+    assert [(i["subject"], i["aspect"]) for i in items] == [("苏婉", "已知信息")]
+
+
+def test_llm_info_skip_regex_no_double_count(project_dir):
+    """LLM 主通道有信息边界产出时，正则信息维不再跑（同章不重复）。"""
+    content = "苏婉得知凌尘的真实身份。老王不知道真相，心中涌起愤怒。"
+    sediment_chapter(project_dir, 5, content, llm_data={
+        "info_boundary": [{"subject": "老王", "known": False, "info": "丹药真相"}],
+    })
+    mem = MemoryScratchpad(project_dir)
+    infos = mem.get_active("info_boundary")
+    assert [(i["subject"], i["aspect"]) for i in infos] == [("老王", "未知信息")]
+    assert mem.get_active("emotional_arcs")  # 情绪维正则照常（本次无 LLM 情绪产出）
+
+
+def test_no_llm_info_still_runs_regex(project_dir):
+    """无 llm_data 或旧格式 digest 缺 info_boundary 键时，正则信息维兜底。"""
+    content = "苏婉得知凌尘的真实身份是皇子。"
+    sediment_chapter(project_dir, 5, content, llm_data={"resources": []})
+    mem = MemoryScratchpad(project_dir)
+    assert any(i["subject"] == "苏婉" for i in mem.get_active("info_boundary"))
+
+
+def test_track_all_skip_info_flag(project_dir):
+    """track_all 的 skip_info 只关信息维，资源/情绪维正则不受影响。"""
+    mem = MemoryScratchpad(project_dir)
+    track_all(mem, 5, "苏婉得知真相，凌尘获得养气丹。", skip_info=True)
+    assert not mem.get_active("info_boundary")
+    assert mem.get_active("resources")
+
+    mem2 = MemoryScratchpad(project_dir)
+    track_all(mem2, 5, "苏婉得知凌尘的真实身份是皇子。")
+    assert mem2.get_active("info_boundary")  # 默认行为不变
+
+
+def test_digest_prompt_has_info_boundary_schema():
+    prompt = build_chapter_digest_prompt(5, "正文")
+    assert '"info_boundary"' in prompt
+    assert "known=false" in prompt

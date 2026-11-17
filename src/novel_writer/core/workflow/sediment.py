@@ -86,13 +86,14 @@ def sediment_chapter(project_dir, chapter: int, content: str, llm_data: dict | N
         logger.debug("时间线记忆同步失败（忽略）: %s", e)
 
     # 四维追踪：资源/情感/信息边界/支线。
-    # 资源、情感两维已有 LLM 主通道产出时跳过正则（语义提取比关键词准），其余仍靠正则。
+    # 前三维已有 LLM 主通道产出时跳过正则（语义提取比关键词准），支线仍靠正则。
     try:
         from ..chapter_tracker import track_all
         track_all(
             mem, chapter, content,
             skip_resources=bool(llm_data and llm_data.get("resources")),
             skip_emotions=bool(llm_data and llm_data.get("emotions")),
+            skip_info=bool(llm_data and llm_data.get("info_boundary")),
         )
     except Exception as e:
         logger.debug("章节四维追踪失败: %s", e)
@@ -196,6 +197,47 @@ def apply_llm_sediment(mem, chapter: int, data: dict):
             source_chapter=chapter,
             payload={"emotion": emotion, "source": "llm"},
         ))
+
+    # 信息边界（四维之三）：与正则通道 track_info_boundary 同约定——
+    # aspect=已知信息/未知信息，未知条目 payload.hidden=True（上下文据此渲染「不知道」）。
+    for item in data.get("info_boundary") or []:
+        if not isinstance(item, dict):
+            continue
+        subj = _clean(item.get("subject"), 20)
+        info = _clean(item.get("info"), 60)
+        if not subj or not info:
+            continue
+        known = item.get("known")
+        if isinstance(known, str):
+            # 容错布尔字符串；其他任意字符串（如「不知道」）不猜语义，整条丢弃
+            low = known.strip().lower()
+            if low not in ("true", "false"):
+                continue
+            known = low == "true"
+        if not isinstance(known, bool):
+            continue
+        giver = _clean(item.get("from"), 12)
+        if known:
+            payload = {"info": info, "source": "llm"}
+            if giver:
+                payload["from"] = giver
+            mem.upsert(MemoryItem(
+                category="info_boundary",
+                subject=subj,
+                aspect="已知信息",
+                value=info,
+                source_chapter=chapter,
+                payload=payload,
+            ))
+        else:
+            mem.upsert(MemoryItem(
+                category="info_boundary",
+                subject=subj,
+                aspect="未知信息",
+                value=info,
+                source_chapter=chapter,
+                payload={"info": info, "hidden": True, "source": "llm"},
+            ))
 
     for i, item in enumerate(data.get("open_loops") or [], 1):
         val = _clean(item.get("value"), 60) if isinstance(item, dict) else _clean(item, 60)

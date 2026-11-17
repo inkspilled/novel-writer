@@ -192,6 +192,7 @@ def build_memory_sediment_prompt(n: int, active_loops: list[dict], content: str)
         '  "character_state": [{"subject": "角色名", "aspect": "实力|身体|位置|身份", "value": "变化描述"}],\n'
         '  "resources": [{"subject": "角色名", "action": "获得|失去", "item": "物品/金钱/能力名", "from": "给予者，没有就空字符串"}],\n'
         '  "emotions": [{"subject": "角色名", "emotion": "愤怒", "reason": "触发原因，没有就空字符串"}],\n'
+        '  "info_boundary": [{"subject": "角色名", "known": true, "info": "信息内容", "from": "信息来源，没有就空字符串"}],\n'
         '  "open_loops": [{"value": "本章新埋设的伏笔/悬念描述"}],\n'
         '  "resolved": ["本章已回收的伏笔 subject（须与上面列表逐字一致）"],\n'
         '  "reader_promises": [{"subject": "承诺主题", "value": "对读者许下的承诺（复仇誓言/目标宣言/重要约定）"}],\n'
@@ -201,6 +202,7 @@ def build_memory_sediment_prompt(n: int, active_loops: list[dict], content: str)
         "只输出本章实际发生的部分，没有变化的数组输出空数组。value 要简短（40 字内）。"
         "resources 只记本章实际到手/失去的物品、金钱、能力，口头谈论不算；他人给予时 from 写给予者。"
         "emotions 只记角色实际表现出的情绪（言行可佐证），同一角色取最强烈或最末的一种。"
+        "info_boundary 只记影响后续剧情的信息差（谁知道什么/谁还不知道什么），known=false 表示不知道。"
     )
 
 
@@ -287,6 +289,7 @@ def build_chapter_digest_prompt(
         f'    "character_state": [{{"subject": "角色名", "aspect": "实力|身体|位置|身份", "value": "变化描述"}}],\n'
         f'    "resources": [{{"subject": "角色名", "action": "获得|失去", "item": "物品/金钱/能力名", "from": "给予者，没有就空字符串"}}],\n'
         f'    "emotions": [{{"subject": "角色名", "emotion": "愤怒", "reason": "触发原因，没有就空字符串"}}],\n'
+        f'    "info_boundary": [{{"subject": "角色名", "known": true, "info": "信息内容", "from": "信息来源，没有就空字符串"}}],\n'
         f'    "open_loops": [{{"value": "本章新埋设的伏笔/悬念"}}],\n'
         f'    "resolved": ["本章已回收的伏笔 subject（与上面列表逐字一致）"],\n'
         f'    "reader_promises": [{{"subject": "承诺主题", "value": "对读者许下的承诺"}}],\n'
@@ -311,7 +314,9 @@ def build_chapter_digest_prompt(
         f"（口头谈论、假设不算）；他人给予时 from 写给予者；与 world.items 的增删保持一致，"
         f"不要矛盾。emotions 只记角色在本章实际表现出的情绪（言行可佐证），"
         f"同一角色多种情绪取最强烈或最末的一种；emotion 用常见情绪词（愤怒/悲伤/恐惧/喜悦/惊讶/"
-        f"平静/坚定/迷茫/绝望/愧疚等），纯内心活动无外在表现的不记。\n"
+        f"平静/坚定/迷茫/绝望/愧疚等），纯内心活动无外在表现的不记。"
+        f"info_boundary 只记影响后续剧情的信息差：谁知道了本来不该知道的、谁还不知道"
+        f"别人都知道的事；known=false 表示该角色不知道此事；from 只在信息是别人告知时填告知者。\n"
         f"5. threads：只写本章真正推进/完成的主线/支线；title 必须与上面台账逐字一致"
         f"（新支线除外，且必须 new=true）；没推进就输出空数组；不要复述未变化的条目。\n\n"
         f"【硬规则】\n"
