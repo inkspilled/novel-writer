@@ -248,3 +248,79 @@ def test_digest_prompt_has_info_boundary_schema():
     prompt = build_chapter_digest_prompt(5, "正文")
     assert '"info_boundary"' in prompt
     assert "known=false" in prompt
+
+
+# ── 支线进度（四维之四，收官） ──
+
+
+def test_apply_llm_subplots_follows_regex_conventions(project_dir):
+    """支线条目与正则通道同约定：aspect=进度，value="{status}: {note}"。"""
+    mem = MemoryScratchpad(project_dir)
+    apply_llm_sediment(mem, 5, {"subplots": [
+        {"subject": "苏婉的复仇", "status": "推进中", "note": "查到当年灭门线索"},
+        {"subject": "夺剑之争", "status": "完结", "note": "凌尘夺回玄铁剑"},
+    ]})
+    items = mem.get_active("subplots")
+    by_key = {i["subject"]: i for i in items}
+
+    assert by_key["苏婉的复仇"]["aspect"] == "进度"
+    assert by_key["苏婉的复仇"]["value"] == "推进中: 查到当年灭门线索"
+    assert by_key["苏婉的复仇"]["payload"]["status"] == "推进中"
+    assert by_key["夺剑之争"]["payload"]["status"] == "完结"
+
+
+def test_apply_llm_subplots_rejects_garbage(project_dir):
+    """LLM 输出不可信：status 不在三选一/缺 note/非字典条目一律跳过。"""
+    mem = MemoryScratchpad(project_dir)
+    apply_llm_sediment(mem, 5, {"subplots": [
+        {"subject": "复仇线", "status": "已完结", "note": "结束"},  # 非法 status
+        {"subject": "复仇线", "status": "推进中"},  # 缺 note
+        {"status": "推进中", "note": "无主语"},
+        "感情线推进了",
+        {"subject": "夺剑之争", "status": "停滞", "note": "被搁置"},
+    ]})
+    items = mem.get_active("subplots")
+    assert [i["subject"] for i in items] == ["夺剑之争"]
+    assert items[0]["value"].startswith("停滞: ")
+
+
+def test_llm_subplots_skip_regex_no_double_count(project_dir):
+    """LLM 主通道有支线产出时，正则支线维不再跑（同章不重复）。"""
+    content = "凌尘与苏婉携手调查灭门真相，感情渐深。凌尘获得养气丹。"
+    sediment_chapter(project_dir, 5, content, llm_data={
+        "subplots": [{"subject": "灭门案调查", "status": "推进中", "note": "锁定嫌疑人"}],
+    })
+    mem = MemoryScratchpad(project_dir)
+    assert [i["subject"] for i in mem.get_active("subplots")] == ["灭门案调查"]
+    assert any("养气丹" in i["value"] for i in mem.get_active("resources"))  # 资源正则照常
+
+
+def test_no_llm_subplots_still_runs_regex(project_dir):
+    """无 llm_data 或旧格式 digest 缺 subplots 键时，正则支线维兜底。"""
+    content = "凌尘突破到炼气四层，苏婉也修为精进，二人齐心修炼。"
+    sediment_chapter(project_dir, 5, content, llm_data={"resources": []})
+    mem = MemoryScratchpad(project_dir)
+    assert mem.get_active("subplots")
+
+    sediment_chapter(project_dir, 6, content)
+    mem2 = MemoryScratchpad(project_dir)
+    assert mem2.get_active("subplots")
+
+
+def test_track_all_skip_subplots_flag(project_dir):
+    """track_all 的 skip_subplots 只关支线维，其余维度正则不受影响。"""
+    mem = MemoryScratchpad(project_dir)
+    track_all(mem, 5, "凌尘获得养气丹。", skip_subplots=True)
+    assert not mem.get_active("subplots")
+    assert mem.get_active("resources")
+
+    mem2 = MemoryScratchpad(project_dir)
+    track_all(mem2, 5, "凌尘突破到炼气四层，开始修炼剑诀。")
+    assert mem2.get_active("subplots")  # 默认行为不变
+
+
+def test_digest_prompt_has_subplots_schema():
+    prompt = build_chapter_digest_prompt(5, "正文")
+    assert '"subplots"' in prompt
+    assert "推进中|完结|停滞" in prompt
+    assert "台账" in prompt  # 要求 subject 与台账标题对齐

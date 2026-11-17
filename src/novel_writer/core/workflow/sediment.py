@@ -86,7 +86,7 @@ def sediment_chapter(project_dir, chapter: int, content: str, llm_data: dict | N
         logger.debug("时间线记忆同步失败（忽略）: %s", e)
 
     # 四维追踪：资源/情感/信息边界/支线。
-    # 前三维已有 LLM 主通道产出时跳过正则（语义提取比关键词准），支线仍靠正则。
+    # 四维均已有 LLM 主通道产出时跳过对应正则（语义提取比关键词准）。
     try:
         from ..chapter_tracker import track_all
         track_all(
@@ -94,6 +94,7 @@ def sediment_chapter(project_dir, chapter: int, content: str, llm_data: dict | N
             skip_resources=bool(llm_data and llm_data.get("resources")),
             skip_emotions=bool(llm_data and llm_data.get("emotions")),
             skip_info=bool(llm_data and llm_data.get("info_boundary")),
+            skip_subplots=bool(llm_data and llm_data.get("subplots")),
         )
     except Exception as e:
         logger.debug("章节四维追踪失败: %s", e)
@@ -238,6 +239,27 @@ def apply_llm_sediment(mem, chapter: int, data: dict):
                 source_chapter=chapter,
                 payload={"info": info, "hidden": True, "source": "llm"},
             ))
+
+    # 支线进度（四维之四）：与正则通道 track_subplots 同约定——
+    # subject=支线名，aspect=进度，value="{status}: {note}"（story_threads
+    # 对账 detect_status 读 value+payload.status）。LLM 用台账真实标题，
+    # _reconcile_subplots 的 find_by_title 才能命中（正则泛称基本永不命中）。
+    for item in data.get("subplots") or []:
+        if not isinstance(item, dict):
+            continue
+        subj = _clean(item.get("subject"), 40)
+        note = _clean(item.get("note"), 80)
+        status = _clean(item.get("status"), 3)
+        if not subj or not note or status not in ("推进中", "完结", "停滞"):
+            continue
+        mem.upsert(MemoryItem(
+            category="subplots",
+            subject=subj,
+            aspect="进度",
+            value=f"{status}: {note}",
+            source_chapter=chapter,
+            payload={"status": status, "source": "llm"},
+        ))
 
     for i, item in enumerate(data.get("open_loops") or [], 1):
         val = _clean(item.get("value"), 60) if isinstance(item, dict) else _clean(item, 60)
