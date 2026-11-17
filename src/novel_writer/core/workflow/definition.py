@@ -423,6 +423,30 @@ _RESUME_MODE_BY_NAME = {
 }
 
 
+def _upgrade_insertions(saved: list[str], fresh: list[str]) -> list[str] | None:
+    """判定存档步骤序列能否被「插入新增内置步骤」完全解释。
+
+    模板升级（如新增 outline_review 闸门）只会在既有序列中**插入**内置步骤；
+    能这样解释的存档视为老版本模板，可以安全刷新。返回按 fresh 顺序排列的
+    被插入步骤 id；存档有删改（缺 fresh 的内置步骤、含存档独有步骤、顺序
+    打乱）时返回 None——那说明是手改工作流，保持存档原样。
+    """
+    from .builtin_steps import BUILTIN_STEP_HANDLERS
+
+    added: list[str] = []
+    i = 0
+    for fid in fresh:
+        if i < len(saved) and saved[i] == fid:
+            i += 1
+        elif fid in BUILTIN_STEP_HANDLERS:
+            added.append(fid)
+        else:
+            return None
+    if i != len(saved):
+        return None
+    return added
+
+
 def refresh_builtin_workflow(
     workflow_data: dict,
     project_info: dict,
@@ -431,8 +455,9 @@ def refresh_builtin_workflow(
     """断点续跑时用当前代码的内置模板替换旧定义。
 
     提示词/技能包升级后，旧 `workflow.json` 会把老指令一直带到跑完。
-    只在「步骤 id 序列与当前模板完全一致」时刷新，避免覆盖手改的工作流；
-    自定义名称或结构不一致返回 None，调用方继续用存档定义。
+    两种情况刷新：步骤 id 序列与当前模板完全一致；或差异能被「插入新增
+    内置步骤」完全解释（模板升级加了闸门，如 outline_review——否则新步骤
+    对进行中的书永远不生效）。手改工作流（删步/插自定义步/重排）保持存档。
     """
     name = (workflow_data or {}).get("name", "")
     mode = _RESUME_MODE_BY_NAME.get(name)
@@ -456,7 +481,11 @@ def refresh_builtin_workflow(
         logger.warning("刷新内置工作流失败，沿用存档定义: %s", e)
         return None
     saved_ids = [s.get("id") for s in workflow_data.get("steps", [])]
-    if [s.id for s in fresh.steps] != saved_ids:
-        logger.info("工作流结构已变化，保留存档定义（不自动刷新）")
-        return None
+    fresh_ids = [s.id for s in fresh.steps]
+    if fresh_ids != saved_ids:
+        added = _upgrade_insertions(saved_ids, fresh_ids)
+        if added is None:
+            logger.info("工作流结构有删改，保留存档定义（不自动刷新）")
+            return None
+        logger.info("内置模板升级：自动插入新步骤 %s", added)
     return fresh.to_dict()

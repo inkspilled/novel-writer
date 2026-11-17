@@ -186,3 +186,60 @@ def test_refresh_builtin_workflow_keeps_modified_structure():
         "project": {"title": "测试书", "target_chapters": 20},
     }
     assert refresh_builtin_workflow(modified, {"title": "测试书"}, 1) is None
+
+
+def test_refresh_builtin_workflow_inserts_new_gate_steps():
+    """模板升级新增内置步骤（如 outline_review）→ 旧存档自动补插，新闸门生效。
+
+    回归：进行中的书（第 22 章）存档是 29 步旧模板，outline_review 因结构
+    不一致被保守跳过，新闸门对这本书永远不生效。
+    """
+    from src.novel_writer.core.workflow.definition import (
+        DEFAULT_WORKFLOW,
+        refresh_builtin_workflow,
+    )
+
+    old_steps = [s for s in DEFAULT_WORKFLOW["steps"] if s["id"] != "outline_review"]
+    archived = {
+        "name": DEFAULT_WORKFLOW["name"],
+        "steps": old_steps,
+        "project": {"title": "测试书", "target_chapters": 20},
+    }
+    fresh = refresh_builtin_workflow(archived, {"title": "测试书", "target_chapters": 20}, 22)
+    assert fresh is not None
+    ids = [s["id"] for s in fresh["steps"]]
+    assert "outline_review" in ids
+    # 插入位置正确：仍在 chapter 之前（写正文前把关）
+    assert ids.index("outline_review") < ids.index("chapter")
+
+
+def test_refresh_builtin_workflow_keeps_deleted_builtin():
+    """存档删掉了内置步骤（手改）→ 不自动插回，保持存档。"""
+    from src.novel_writer.core.workflow.definition import (
+        DEFAULT_WORKFLOW,
+        refresh_builtin_workflow,
+    )
+
+    hand_edited = {
+        "name": DEFAULT_WORKFLOW["name"],
+        "steps": [s for s in DEFAULT_WORKFLOW["steps"] if s["id"] not in ("sim", "outline_review")],
+        "project": {"title": "测试书", "target_chapters": 20},
+    }
+    assert refresh_builtin_workflow(hand_edited, {"title": "测试书", "target_chapters": 20}, 1) is None
+
+
+def test_refresh_builtin_workflow_rejects_reordered():
+    """存档步骤顺序被打乱（手改）→ 保持存档，不自动刷新。"""
+    from src.novel_writer.core.workflow.definition import (
+        DEFAULT_WORKFLOW,
+        refresh_builtin_workflow,
+    )
+
+    steps = list(DEFAULT_WORKFLOW["steps"])
+    steps[1], steps[2] = steps[2], steps[1]  # 交换 outline/characters
+    reordered = {
+        "name": DEFAULT_WORKFLOW["name"],
+        "steps": steps,
+        "project": {"title": "测试书", "target_chapters": 20},
+    }
+    assert refresh_builtin_workflow(reordered, {"title": "测试书", "target_chapters": 20}, 1) is None
