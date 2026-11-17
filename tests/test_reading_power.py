@@ -1,9 +1,7 @@
 """reading_power 模块的单元测试。"""
 import pytest
-from src.novel_writer.core.reading_power import (
-    ReadingPowerTracker, ChapterReadingPower,
-    HOOK_TYPES, HOOK_LABELS, COOL_POINTS, MICRO_PAYOFFS
-)
+from src.novel_writer.core.reading_power import ReadingPowerTracker, ChapterReadingPower
+from src.novel_writer.core.text_signals import HOOK_TYPES, HOOK_LABELS, COOL_POINTS, MICRO_PAYOFFS
 
 
 @pytest.fixture

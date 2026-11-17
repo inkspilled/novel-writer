@@ -31,12 +31,10 @@ from pathlib import Path
 
 from .text_signals import (
     COOL_KEYWORDS,
-    COOL_POINTS,
     HOOK_KEYWORDS,
     HOOK_LABELS,
     HOOK_TYPES,
     MICRO_KEYWORDS,
-    MICRO_PAYOFFS,
 )
 
 READING_POWER_FILE = "reading_power.json"

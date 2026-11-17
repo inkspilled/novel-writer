@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import copy
 import json
-import re
 from pathlib import Path
 from .logger import get_logger
 from .location_identity import resolve_location, ensure_identity, validate_spatial_record, duplicate_candidates

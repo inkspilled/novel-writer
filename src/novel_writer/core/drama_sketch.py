@@ -254,7 +254,7 @@ def draw_sketch(
         x = int(width * ratio)
         for y in range(0, height, 36):
             draw.line([(x, y), (x, y + 18)], fill=(255, 255, 255, 120), width=3)
-        _draw_text(draw, (x + 10, 84), f"38%" if ratio == 0.38 else "62%", size=34, fill=(255, 214, 102))
+        _draw_text(draw, (x + 10, 84), "38%" if ratio == 0.38 else "62%", size=34, fill=(255, 214, 102))
 
     people = _people_count(shot)
     for box in subject_boxes(people):

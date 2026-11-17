@@ -1,7 +1,6 @@
 """工作流提示词 — 节奏控制、角色锚定、内置步骤的指令模板。"""
 from __future__ import annotations
 
-import re
 
 from ..character_sim import parse_characters
 
@@ -391,7 +390,7 @@ def build_chapter_outline_batch_prompt(
         f"你是小说结构策划。请为第 {start_ch}–{end_ch} 章（全书共 {total_ch} 章）编写**章节细纲**。",
         "这是全书逐章剧情骨架：只写事件走向，不写对话、描写和心理活动。\n",
         "【输出格式】每章严格用二级标题 + 三行要点：",
-        f"## 第X章 暂定标题",
+        "## 第X章 暂定标题",
         "- 事件：本章发生什么（1句）",
         "- 转折/冲突：本章的冲突升级或变化（1句）",
         "- 章末钩子：留给下一章的悬念或承接点（1句）",

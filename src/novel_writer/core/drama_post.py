@@ -22,7 +22,6 @@ import wave
 from pathlib import Path
 from typing import Any, Iterable
 
-from . import project_io
 from .logger import get_logger
 
 logger = get_logger(__name__)

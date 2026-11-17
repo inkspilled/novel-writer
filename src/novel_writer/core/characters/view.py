@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from ..canon.events import CanonEvent, CanonLog
+from ..canon.events import CanonLog
 from .registry import CharacterRecord, CharacterRegistry
 
 

@@ -109,7 +109,7 @@ class ImageAPIClient:
             return _to_png(data)
         except httpx.HTTPStatusError as exc:
             raise ComfyError(f"图片 API 请求失败（HTTP {exc.response.status_code}），请检查地址、密钥和模型") from None
-        except (httpx.RequestError, ValueError, KeyError, IndexError, TypeError) as exc:
+        except (httpx.RequestError, ValueError, KeyError, IndexError, TypeError):
             raise ComfyError("图片生成失败，请检查服务连接及响应格式（data[].b64_json / url）") from None
 
     def close(self):
@@ -154,7 +154,7 @@ def generate_image(client, positive, negative="", *, prefix="asset",
 
 
 def generate_makeup_view(store, client, asset, view, reference=None):
-    from .drama import MAKEUP_VIEWS, asset_canvas, asset_seed
+    from .drama import asset_canvas, asset_seed
     from .drama_records import record_generation
 
     positive, negative = store.makeup_prompt(asset, view)
@@ -173,7 +173,7 @@ def generate_makeup_view(store, client, asset, view, reference=None):
 
 def generate_fullbody_view(store, client, asset, view, reference=None):
     """人物全身三视图：以定妆/全身正面为外观基准，全身镜头的参考层。"""
-    from .drama import FULLBODY_VIEWS, asset_canvas, asset_seed
+    from .drama import asset_canvas, asset_seed
     from .drama_records import record_generation
 
     positive, negative = store.fullbody_prompt(asset, view)
@@ -192,7 +192,7 @@ def generate_fullbody_view(store, client, asset, view, reference=None):
 
 def generate_prop_view(store, client, asset, view, reference=None):
     """道具三视图：正面先行，侧面/背面以正面照为同一物品基准。"""
-    from .drama import PROP_VIEWS, asset_canvas, asset_seed
+    from .drama import asset_canvas, asset_seed
     from .drama_records import record_generation
 
     positive, negative = store.prop_prompt(asset, view)

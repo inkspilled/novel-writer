@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import asyncio
 import itertools
-import json
 import re
 import shutil
 from pathlib import Path

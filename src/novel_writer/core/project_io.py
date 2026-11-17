@@ -64,7 +64,7 @@ def generate_toc(project_dir: Path) -> str:
     if not chapters:
         return ""
 
-    lines = [f"# 目录\n"]
+    lines = ["# 目录\n"]
     for ch in chapters:
         # 统计字数
         content = read_md(ch["content_path"])

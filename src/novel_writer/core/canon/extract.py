@@ -8,10 +8,9 @@
 """
 from __future__ import annotations
 
-import json
 from typing import Any
 
-from ..characters.registry import CharacterRecord, CharacterRegistry, CharacterStatus
+from ..characters.registry import CharacterRegistry, CharacterStatus
 from ..json_extract import extract_json_object
 from ..logger import get_logger
 from .events import CanonEvent, CanonLog

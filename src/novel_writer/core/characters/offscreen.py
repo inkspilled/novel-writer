@@ -1,7 +1,6 @@
 """离场角色 tick — 每 5 章一次批量推进，不逐角色发 LLM。"""
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 from .. import project_io

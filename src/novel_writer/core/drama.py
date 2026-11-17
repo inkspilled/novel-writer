@@ -2447,8 +2447,6 @@ class DramaStore:
                 else:
                     prefix = safe
                     seed_token = asset_id
-                base_front = {"makeup": views, "fullbody": fullbody,
-                              "prop": prop_views}.get(layer, {})
                 # 侧面/背面依赖同层正面照：正面已存在就直接当参考，否则排队里的正面任务
                 if layer == "fullbody":
                     side = angle in ("side", "back")
