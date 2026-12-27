@@ -12,9 +12,9 @@ import json
 import re
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QComboBox, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
+    QComboBox, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
     QPushButton, QTextBrowser, QVBoxLayout, QWidget,
 )
 
@@ -57,6 +57,11 @@ _MEMORY_LABELS = {
 }
 
 _CHAPTER_KEYS = {"inspiration", "sim", "outline", "summary", "review"}
+# 可以交给 chapter_refresh 自动重算的章级产物；outline 需重跑规划步骤。
+_AUTO_REFRESH_KINDS = frozenset({"quality_check", "digest", "summary", "proofread"})
+_REFRESH_BUTTON_TEXT = "重算过期产物"
+_REFRESH_BUTTON_BUSY_TEXT = "正在重算…"
+_OUTLINE_ONLY_HINT = "细纲过期需重跑细纲/规划步骤，暂不自动重算"
 
 
 def chapter_freshness_warning(stale: list[dict]) -> str:
@@ -77,12 +82,16 @@ def chapter_freshness_warning(stale: list[dict]) -> str:
 class AssistPage(QWidget):
     """写作台：只读资料页。"""
 
+    refresh_stale_requested = Signal(int)
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self._project_dir: Path | None = None
         self._chapter = 0
         self._title = ""
         self._selector_items: list[tuple[str, str]] = []
+        self._stale_kinds: set[str] = set()
+        self._refresh_in_progress = False
         self._build_ui()
 
     # ── UI ──
@@ -113,19 +122,47 @@ class AssistPage(QWidget):
         tl.addWidget(self.refresh_btn)
         root.addWidget(toolbar)
 
-        # 正文比章级产物新时的只读提示条：工具栏下方、资料区上方。
+        # 正文比章级产物新时的提示条：工具栏下方、资料区上方。
+        # 琥珀色 bar 同时承载 warning 与一键重算按钮；无 stale 时整条隐藏。
+        self.freshness_bar = QFrame()
+        self.freshness_bar.setObjectName("assistFreshnessBar")
+        self.freshness_bar.setStyleSheet(
+            "QFrame#assistFreshnessBar { background-color: #8a4b00;"
+            " border: 1px solid #f0ad4e; border-radius: 6px;"
+            " margin: 8px 16px 4px 16px; }"
+        )
+        bar_layout = QHBoxLayout(self.freshness_bar)
+        bar_layout.setContentsMargins(12, 8, 12, 8)
+        bar_layout.setSpacing(10)
+
         self.freshness_warning = QLabel()
         self.freshness_warning.setObjectName("assistFreshnessWarning")
         self.freshness_warning.setWordWrap(True)
         self.freshness_warning.setTextFormat(Qt.TextFormat.PlainText)
         self.freshness_warning.setStyleSheet(
             "QLabel#assistFreshnessWarning { background-color: #8a4b00;"
-            " color: #fff4d6; border: 1px solid #f0ad4e; border-radius: 6px;"
-            " padding: 8px 12px; margin: 8px 16px 4px 16px;"
+            " color: #fff4d6; border: none; padding: 0;"
             " font-size: 13px; font-weight: 600; }"
         )
-        self.freshness_warning.setVisible(False)
-        root.addWidget(self.freshness_warning)
+        bar_layout.addWidget(self.freshness_warning, 1)
+
+        self.refresh_stale_btn = QPushButton(_REFRESH_BUTTON_TEXT)
+        self.refresh_stale_btn.setObjectName("assistRefreshStaleButton")
+        self.refresh_stale_btn.setFixedHeight(28)
+        self.refresh_stale_btn.setStyleSheet(
+            "QPushButton#assistRefreshStaleButton { background-color: #f0ad4e;"
+            " color: #3a2100; border: 1px solid #ffd58a; border-radius: 5px;"
+            " padding: 4px 12px; font-size: 12px; font-weight: 600; }"
+            "QPushButton#assistRefreshStaleButton:hover { background-color: #ffc266; }"
+            "QPushButton#assistRefreshStaleButton:disabled { background-color: #6f4a1c;"
+            " color: #d8c6a2; border-color: #8a6a3a; }"
+        )
+        self.refresh_stale_btn.clicked.connect(self._on_refresh_stale_clicked)
+        bar_layout.addWidget(
+            self.refresh_stale_btn, 0, Qt.AlignmentFlag.AlignVCenter
+        )
+        self.freshness_bar.setVisible(False)
+        root.addWidget(self.freshness_bar)
 
         body = QHBoxLayout()
         body.setContentsMargins(0, 0, 0, 0)
@@ -188,6 +225,40 @@ class AssistPage(QWidget):
             # 全书子页不会走 _render_current；切章也要重算本章提示。
             self._refresh_freshness_warning()
 
+    def set_refresh_in_progress(self, in_progress: bool):
+        """后台重算开始/结束时切换按钮状态（禁用 + 文案反馈）。"""
+        self._refresh_in_progress = bool(in_progress)
+        self._sync_refresh_button()
+
+    def _on_refresh_stale_clicked(self):
+        if self._refresh_in_progress:
+            return
+        if not self._project_dir or self._chapter <= 0:
+            return
+        if not (self._stale_kinds & _AUTO_REFRESH_KINDS):
+            return
+        self.refresh_stale_requested.emit(self._chapter)
+
+    def _sync_refresh_button(self):
+        """按 stale 类型与进行中状态同步按钮可见性、可用性和说明。"""
+        has_stale = bool(self._stale_kinds)
+        auto_stale = bool(self._stale_kinds & _AUTO_REFRESH_KINDS)
+        self.refresh_stale_btn.setVisible(has_stale)
+        if self._refresh_in_progress:
+            self.refresh_stale_btn.setText(_REFRESH_BUTTON_BUSY_TEXT)
+            self.refresh_stale_btn.setEnabled(False)
+            self.refresh_stale_btn.setToolTip("过期产物正在后台重算，完成后会自动刷新本页。")
+            return
+        self.refresh_stale_btn.setText(_REFRESH_BUTTON_TEXT)
+        self.refresh_stale_btn.setEnabled(auto_stale)
+        if auto_stale:
+            tip = "重算过期的质量检查、章后抽取、概要与校对报告（调用模型会消耗 token）"
+            if "outline" in self._stale_kinds:
+                tip += "；细纲不会自动重算，需重跑细纲/规划步骤"
+            self.refresh_stale_btn.setToolTip(tip + "。")
+        else:
+            self.refresh_stale_btn.setToolTip(_OUTLINE_ONLY_HINT + "。")
+
     def select_key(self, key: str):
         """供测试/外部跳转：选中某个子页。"""
         for i in range(self.nav.count()):
@@ -208,8 +279,14 @@ class AssistPage(QWidget):
             except Exception as e:
                 logger.warning("写作台产物新鲜度检查失败: %s", e)
         text = chapter_freshness_warning(stale)
+        self._stale_kinds = {
+            str(item.get("kind") or "")
+            for item in stale
+            if isinstance(item, dict) and item.get("kind")
+        }
         self.freshness_warning.setText(text)
-        self.freshness_warning.setVisible(bool(text))
+        self.freshness_bar.setVisible(bool(text))
+        self._sync_refresh_button()
 
     # ── 导航/渲染 ──
 

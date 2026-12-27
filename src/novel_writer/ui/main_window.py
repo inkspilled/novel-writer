@@ -153,6 +153,7 @@ class MainWindow(
         self.editor.content_changed.connect(self._on_content_changed)
         self.editor.planning_save_requested.connect(self._on_planning_save)
         self.editor.chapter_activate_requested.connect(self._open_chapter_number)
+        self.editor.chapter_refresh_requested.connect(self._refresh_stale_chapter)
         self.drama_workspace.status_message.connect(
             lambda msg: self.statusBar().showMessage(msg, 3000)
         )

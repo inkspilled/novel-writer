@@ -4,16 +4,22 @@ from __future__ import annotations
 from PySide6.QtWidgets import QDialog, QMessageBox
 
 from ..workflow.workflow_panel import WorkflowThread
+from ..workflow.refresh_thread import ChapterRefreshThread
 from ..project.project_dialogs import WorkflowModeDialog
 from ...core.workflow import (
     WorkflowRunner, WorkflowDef, DEFAULT_WORKFLOW, WorkflowMode, build_workflow,
     PLANNING_STEP_IDS, refresh_builtin_workflow,
 )
+from ...core.workflow.chapter_refresh import KIND_LABELS, RefreshOutcome
+from ...core.workflow.freshness import chapter_artifacts_stale
 from ...core import project_io
 from ...locales import t
 from ...core.logger import get_logger
 
 logger = get_logger(__name__)
+
+_AUTO_REFRESH_KINDS = frozenset({"quality_check", "digest", "summary", "proofread"})
+
 
 class WorkflowMixin:
     def _setup_workflow(self):
@@ -23,6 +29,7 @@ class WorkflowMixin:
         bar.stop_requested.connect(self._workflow_stop)
         self._wf_runner: WorkflowRunner | None = None
         self._wf_thread: WorkflowThread | None = None
+        self._refresh_thread: ChapterRefreshThread | None = None
         self._wf_def: WorkflowDef | None = None
         self._wf_progress: dict = {}
 
@@ -63,6 +70,11 @@ class WorkflowMixin:
 
     def _workflow_start(self):
         """开始执行工作流 — 先弹出模式选择对话框。"""
+        if self._refresh_thread_running():
+            self.statusBar().showMessage(
+                "正在重算过期产物，请等待完成后再启动工作流。", 6000
+            )
+            return
         if getattr(self, "mode_tabs", None) and self.mode_tabs.currentIndex() == 1:
             QMessageBox.information(
                 self, "短剧工作流",
@@ -384,6 +396,257 @@ class WorkflowMixin:
             self._old_workers.append(t)
         self._cleanup_workers()
 
+    # ── 过期章级产物一键重算 ────────────────────────────────────────────
+
+    def _refresh_thread_running(self) -> bool:
+        thread = getattr(self, "_refresh_thread", None)
+        if thread is None:
+            return False
+        try:
+            return bool(thread.isRunning())
+        except RuntimeError:
+            return False
+
+    def _refresh_project_info(self, project_dir) -> dict:
+        """与 _workflow_start 同口径的项目信息，供章级重算 handler 使用。"""
+        config = getattr(self, "config", {}) or {}
+        project = self.project
+        return {
+            "title": project.title,
+            "genre": project.genre,
+            "style": project.style,
+            "narrative_voice": project.narrative_voice,
+            "meme_level": project.meme_level,
+            "theme": project.theme,
+            "target_chapters": project.target_chapters or 100,
+            "seal_chapters": config.get("seal_chapters", False),
+            "enable_offscreen_tick": config.get("enable_offscreen_tick", True),
+            "fast_model": config.get("fast_model", ""),
+            "_project_dir": str(project_dir),
+        }
+
+    def _refresh_stale_chapter(self, chapter: int):
+        """写作台「重算过期产物」：确认后后台重算当前章过期产物。"""
+        if self._refresh_thread_running():
+            self.statusBar().showMessage(
+                "正在重算过期产物，请等待本次重算完成。", 5000
+            )
+            return
+        wf_thread = getattr(self, "_wf_thread", None)
+        try:
+            wf_running = bool(wf_thread is not None and wf_thread.isRunning())
+        except RuntimeError:
+            wf_running = False
+        if wf_running:
+            self.statusBar().showMessage(
+                "工作流正在运行，请等待完成或停止后再重算过期产物。", 6000
+            )
+            return
+
+        project_dir = getattr(self.project, "project_dir", None)
+        if not project_dir:
+            self.statusBar().showMessage("请先打开项目，再重算过期产物。", 5000)
+            return
+        try:
+            chapter = int(chapter or 0)
+        except (TypeError, ValueError):
+            chapter = 0
+        if chapter <= 0:
+            self.statusBar().showMessage("当前章号无效，无法重算过期产物。", 5000)
+            return
+
+        # 正文/规划可能仍在防抖保存窗口里：先落盘，freshness 与重算读到的才是最新内容。
+        flush_content = getattr(self, "_flush_content_save", None)
+        if callable(flush_content):
+            flush_content()
+        flush_planning = getattr(self.editor, "flush_planning_autosave", None)
+        if callable(flush_planning):
+            flush_planning()
+
+        try:
+            stale_items = chapter_artifacts_stale(project_dir, chapter)
+        except Exception as exc:  # freshness 约定不抛，兜底按「无过期」处理
+            logger.warning("重算前检查章级产物新鲜度失败: %s", exc)
+            stale_items = []
+        if not stale_items:
+            self.editor.assist_page.reload()
+            self.statusBar().showMessage(
+                f"第{chapter}章没有过期的章级产物。", 5000
+            )
+            return
+
+        stale_kinds: list[str] = []
+        stale_labels: list[str] = []
+        for item in stale_items:
+            kind = str(item.get("kind") or "")
+            if kind and kind not in stale_kinds:
+                stale_kinds.append(kind)
+            label = str(item.get("label") or KIND_LABELS.get(kind) or kind).strip()
+            if label and label not in stale_labels:
+                stale_labels.append(label)
+        auto_kinds = [kind for kind in stale_kinds if kind in _AUTO_REFRESH_KINDS]
+        if not auto_kinds:
+            self.editor.assist_page.reload()
+            self.statusBar().showMessage(
+                "细纲过期需重跑细纲/规划步骤，暂不自动重算。", 6000
+            )
+            return
+
+        needs_model = any(kind != "quality_check" for kind in auto_kinds)
+        lines = [f"第{chapter}章以下过期产物将重算：{'、'.join(stale_labels)}。"]
+        if needs_model:
+            lines.append(
+                "涉及模型的产物会调用当前已配置的模型，可能消耗 token；"
+                "若没有可用智能体或模型未返回有效结果，该产物会重算失败。"
+            )
+        else:
+            lines.append("质量检查使用本地规则，不调用模型、不消耗 token。")
+        lines.append("细纲不会自动重算，需重跑细纲/规划步骤。")
+        lines.append("重算前会先备份旧产物；某一步失败时会自动回滚到旧文件。")
+        lines.append("是否继续？")
+        answer = QMessageBox.question(
+            self,
+            "重算过期产物",
+            "\n".join(lines),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            self.statusBar().showMessage("已取消重算过期产物。", 4000)
+            return
+
+        project_info = self._refresh_project_info(project_dir)
+        raw_agents = getattr(self, "agents", {}) or {}
+        try:
+            agents = dict(raw_agents)
+        except (TypeError, ValueError):
+            agents = raw_agents
+        thread = ChapterRefreshThread(project_dir, project_info, agents, chapter)
+        self._refresh_thread = thread
+        thread.log_message.connect(self._on_refresh_log)
+        thread.refresh_done.connect(self._on_refresh_done)
+        thread.refresh_failed.connect(self._on_refresh_failed)
+        thread.finished.connect(self._on_refresh_thread_finished)
+
+        self.editor.assist_page.set_refresh_in_progress(True)
+        self.agent_panel.workflow_bar.append_log(
+            f"── <b>开始重算第{chapter}章过期产物</b> ──"
+        )
+        self.statusBar().showMessage(f"正在重算第{chapter}章过期产物…")
+        try:
+            thread.start()
+        except Exception as exc:
+            logger.error("启动章级产物重算线程失败: %s", exc)
+            self._refresh_thread = None
+            self._restore_refresh_ui()
+            self.statusBar().showMessage("无法启动重算任务，请稍后重试。", 8000)
+
+    def _restore_refresh_ui(self):
+        assist = getattr(self.editor, "assist_page", None)
+        if assist is None:
+            return
+        assist.set_refresh_in_progress(False)
+        assist.reload()
+
+    def _on_refresh_log(self, msg: str):
+        self.agent_panel.workflow_bar.append_log(msg)
+        self.statusBar().showMessage(msg, 5000)
+
+    def _on_refresh_done(self, outcome: RefreshOutcome):
+        self._refresh_thread = None
+        try:
+            self._restore_refresh_ui()
+            self._log_refresh_outcome(outcome)
+        except Exception as exc:
+            logger.warning("章级产物重算完成后的界面刷新失败: %s", exc, exc_info=True)
+            self.statusBar().showMessage("重算已完成，详情请查看工作流日志。", 8000)
+
+    def _on_refresh_failed(self, message: str):
+        self._refresh_thread = None
+        text = (message or "").strip() or "重算过期产物失败，请稍后重试。"
+        logger.warning("章级产物重算线程失败: %s", text)
+        try:
+            self._restore_refresh_ui()
+            self._on_refresh_log(f"⚠ {text}")
+        except Exception as exc:
+            logger.warning("章级产物重算失败后的界面恢复失败: %s", exc, exc_info=True)
+        self.statusBar().showMessage(text, 10000)
+
+    def _on_refresh_thread_finished(self):
+        """QThread 真正退出后摘除引用；_register_worker 已保证运行期间不被 GC。"""
+        thread = self.sender()
+        if thread is None:
+            thread = getattr(self, "_refresh_thread", None)
+        if getattr(self, "_refresh_thread", None) is thread:
+            self._refresh_thread = None
+            # 自定义 done/failed 未送达时兜底恢复界面，避免按钮一直挂在「正在重算…」。
+            if thread is not None:
+                try:
+                    self._restore_refresh_ui()
+                except Exception as exc:
+                    logger.debug("章级产物重算线程收尾刷新失败: %s", exc)
+        if thread is not None:
+            old_workers = getattr(self, "_old_workers", None)
+            if old_workers is not None and all(w is not thread for w in old_workers):
+                old_workers.append(thread)
+            cleanup = getattr(self, "_cleanup_workers", None)
+            if callable(cleanup):
+                cleanup()
+
+    @staticmethod
+    def _format_refresh_outcome(
+        outcome: RefreshOutcome,
+    ) -> tuple[str, list[str], list[str]]:
+        """用 outcome 各字段生成（状态栏文案, 汇总日志行, 逐条错误行）。"""
+        try:
+            chapter = int(getattr(outcome, "chapter", 0) or 0)
+        except (TypeError, ValueError):
+            chapter = 0
+        refreshed = list(getattr(outcome, "refreshed", None) or [])
+        skipped = list(getattr(outcome, "skipped", None) or [])
+        errors = dict(getattr(outcome, "errors", None) or {})
+        remaining = list(getattr(outcome, "remaining", None) or [])
+
+        def names(kinds) -> str:
+            return "、".join(KIND_LABELS.get(str(kind), str(kind)) for kind in kinds)
+
+        failed_kinds = list(dict.fromkeys([*errors.keys(), *remaining]))
+        headline = f"重算完成：成功 {len(refreshed)} 项、失败 {len(failed_kinds)} 项"
+        if skipped:
+            headline += f"、跳过 {len(skipped)} 项"
+        lines = [headline]
+        if refreshed:
+            lines.append(f"已重算：{names(refreshed)}")
+        if skipped:
+            skipped_detail = names(skipped)
+            if "outline" in skipped:
+                skipped_detail += "（需重跑细纲/规划步骤，暂不自动重算）"
+            lines.append(f"已跳过：{skipped_detail}")
+        still_stale = [kind for kind in remaining if kind not in errors]
+        if still_stale:
+            lines.append(f"仍过期：{names(still_stale)}")
+        error_lines: list[str] = []
+        for kind, message in errors.items():
+            detail = str(message or "").strip()
+            if not detail:
+                detail = f"{KIND_LABELS.get(str(kind), str(kind))}重算失败"
+            error_lines.append(detail)
+
+        status = f"第{chapter}章{headline}"
+        if error_lines or remaining:
+            status += "，详情见工作流日志"
+        elif "outline" in skipped:
+            status += "；细纲需重跑规划步骤"
+        return status, lines, error_lines
+
+    def _log_refresh_outcome(self, outcome: RefreshOutcome):
+        status, lines, error_lines = self._format_refresh_outcome(outcome)
+        bar = self.agent_panel.workflow_bar
+        for line in lines:
+            bar.append_log(line)
+        for line in error_lines:
+            bar.append_log(f"✗ {line}")
+        self.statusBar().showMessage(status, 10000)
+
     def _open_workflow_panel(self):
         """打开工作流面板（保留兼容，实际通过 workflow_bar 操作）。"""
         if not self.project.title:
@@ -402,4 +665,3 @@ class WorkflowMixin:
         })
         self._load_workflow_for_project()
         self.statusBar().showMessage(t("workflow_generated"))
-

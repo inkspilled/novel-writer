@@ -86,6 +86,7 @@ class EditorPanel(QWidget):
     content_changed = Signal()
     planning_save_requested = Signal(str)  # 发送 planning 文档名称
     chapter_activate_requested = Signal(int)  # 世界→故事线双击线程：跳转到第 N 章
+    chapter_refresh_requested = Signal(int)  # 写作台：重算当前章过期产物
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -234,6 +235,9 @@ class EditorPanel(QWidget):
 
         # ── 写作台：本章/全书辅助资料（灵感/推演/细纲/概要/审校/摘要/记忆/版本） ──
         self.assist_page = AssistPage()
+        self.assist_page.refresh_stale_requested.connect(
+            self.chapter_refresh_requested.emit
+        )
         self.tab_bar.addTab(self.assist_page, "写作台")
 
         layout.addWidget(self.tab_bar)
