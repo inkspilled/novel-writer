@@ -11,6 +11,9 @@
 #define MyAppVersion   "0.1.0"
 #define MyAppPublisher "NovelWriter"
 #define MyAppExeName   "NovelWriter.exe"
+#ifndef MyBuildDir
+#define MyBuildDir     "dist\NovelWriter"
+#endif
 
 [Setup]
 ; AppId 是本应用的唯一标识（与 smt 的 A1B2C3D4-… 不同库），确定后永不再改
@@ -50,8 +53,9 @@ Name: "startmenu";   Description: "{cm:startmenu}"; GroupDescription: "{cm:Addit
 
 [Files]
 ; onedir 模式：exe + _internal（DLL/pyd/资源）
-Source: "dist\NovelWriter\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
-Source: "dist\NovelWriter\_internal\*"; DestDir: "{app}\_internal"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#MyBuildDir}\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#MyBuildDir}\_internal\*"; DestDir: "{app}\_internal"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 ; 不打包任何运行期 data/config/logs 文件：这三件套由程序在安装目录按需生成
 ; （见 core/runtime_paths.py）；覆盖安装与卸载都不在安装器登记之列，不触碰小说稿。
 

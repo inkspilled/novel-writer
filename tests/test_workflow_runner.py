@@ -266,7 +266,7 @@ class TestChapterMath:
 
 class TestBatchSteps:
     def test_pack_batches_respects_budget(self):
-        items = [(i, "字" * 100) for i in range(1, 6)]  # 每项约 150 tokens
+        items = [(i, "字" * 133) for i in range(1, 6)]  # 每项 149 tokens（校准后）
         batches = _pack_batches(items, budget=350)
         assert len(batches) == 3
         assert [n for b in batches for n, _ in b] == [1, 2, 3, 4, 5]  # 顺序保持
@@ -284,8 +284,8 @@ class TestBatchSteps:
         assert "全书校对" in report.read_text(encoding="utf-8")
 
     def test_review_batches_then_aggregates(self, project_dir):
-        # 每章约 15K tokens：5 章按 60K 预算分 2 批（4+1）+ 1 次聚合 = 3 次调用
-        for i in range(1, 6):
+        # 单章截断 10K 字≈11.25K tokens：6 章按 60K 预算分 2 批（5+1）+ 1 次聚合 = 3 次调用
+        for i in range(1, 7):
             (project_dir / "chapters" / f"{i}_章{i}.txt").write_text(f"第{i}章" + "节" * 9990,
                                                                      encoding="utf-8")
         reviewer = make_agent("剧情审查", content="发现问题X")
@@ -375,7 +375,7 @@ class TestSediment:
         runner = make_runner(project_dir, {"a": agent})
         wf = make_wf([WorkflowStep(id="chapter", needs="正文写作", prompt="写第{n}章",
                                    output="chapters/{n}_chapter.txt", repeat=1)])
-        progress = asyncio.run(runner.run(wf, {"sediment_1": "done"}))
+        asyncio.run(runner.run(wf, {"sediment_1": "done"}))
         assert agent.calls == []                          # 已有内容不重写
         assert not (project_dir / "memory.json").exists()  # 已沉淀过，不重复提取
 

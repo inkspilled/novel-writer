@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 from ...core import project_io
 from ...core.logger import get_logger
 from ...core.workflow.context import extract_chapter_section
+from ...core.workflow.freshness import chapter_artifacts_stale
 
 logger = get_logger(__name__)
 
@@ -56,6 +57,21 @@ _MEMORY_LABELS = {
 }
 
 _CHAPTER_KEYS = {"inspiration", "sim", "outline", "summary", "review"}
+
+
+def chapter_freshness_warning(stale: list[dict]) -> str:
+    """写作台的正文改动提示文案；没有过期产物时返回空字符串。"""
+    labels: list[str] = []
+    for item in stale or ():
+        label = str(item.get("label") or item.get("kind") or "").strip()
+        if label and label not in labels:
+            labels.append(label)
+    if not labels:
+        return ""
+    return (
+        f"⚠ 正文比以下产物新/已变：{'、'.join(labels)}；"
+        "这些内容可能已过期，请重跑章后步骤后再参考"
+    )
 
 
 class AssistPage(QWidget):
@@ -96,6 +112,20 @@ class AssistPage(QWidget):
         self.refresh_btn.clicked.connect(self.reload)
         tl.addWidget(self.refresh_btn)
         root.addWidget(toolbar)
+
+        # 正文比章级产物新时的只读提示条：工具栏下方、资料区上方。
+        self.freshness_warning = QLabel()
+        self.freshness_warning.setObjectName("assistFreshnessWarning")
+        self.freshness_warning.setWordWrap(True)
+        self.freshness_warning.setTextFormat(Qt.TextFormat.PlainText)
+        self.freshness_warning.setStyleSheet(
+            "QLabel#assistFreshnessWarning { background-color: #8a4b00;"
+            " color: #fff4d6; border: 1px solid #f0ad4e; border-radius: 6px;"
+            " padding: 8px 12px; margin: 8px 16px 4px 16px;"
+            " font-size: 13px; font-weight: 600; }"
+        )
+        self.freshness_warning.setVisible(False)
+        root.addWidget(self.freshness_warning)
 
         body = QHBoxLayout()
         body.setContentsMargins(0, 0, 0, 0)
@@ -154,6 +184,9 @@ class AssistPage(QWidget):
             self.chapter_label.setText("写作台 · 选择章节")
         if self._current_key() in _CHAPTER_KEYS:
             self.reload()
+        else:
+            # 全书子页不会走 _render_current；切章也要重算本章提示。
+            self._refresh_freshness_warning()
 
     def select_key(self, key: str):
         """供测试/外部跳转：选中某个子页。"""
@@ -165,6 +198,18 @@ class AssistPage(QWidget):
 
     def reload(self):
         self._render_current()
+
+    def _refresh_freshness_warning(self):
+        """重算当前章的产物过期提示；只读，失败不影响资料展示。"""
+        stale: list[dict] = []
+        if self._project_dir and self._chapter:
+            try:
+                stale = chapter_artifacts_stale(self._project_dir, self._chapter)
+            except Exception as e:
+                logger.warning("写作台产物新鲜度检查失败: %s", e)
+        text = chapter_freshness_warning(stale)
+        self.freshness_warning.setText(text)
+        self.freshness_warning.setVisible(bool(text))
 
     # ── 导航/渲染 ──
 
@@ -181,6 +226,7 @@ class AssistPage(QWidget):
     def _render_current(self):
         key = self._current_key()
         self.selector.setVisible(False)
+        self._refresh_freshness_warning()
         if not self._project_dir:
             self._show("打开项目后显示本章资料。")
             return

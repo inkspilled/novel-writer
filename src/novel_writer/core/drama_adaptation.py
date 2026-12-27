@@ -91,7 +91,11 @@ class AdaptiveDramaRunner:
     def _known_names(self) -> list[str]:
         path = self.store.project_dir / "planning" / "人物设定.md"
         try:
-            return parse_character_names(path.read_text(encoding="utf-8")) if path.exists() else []
+            text = path.read_text(encoding="utf-8") if path.exists() else ""
+            if not text.strip():
+                from .novel_drama import read_prepared_planning
+                text = read_prepared_planning(self.store.project_dir, "人物设定.md")
+            return parse_character_names(text)
         except OSError:
             return []
 

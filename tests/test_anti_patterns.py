@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 from src.novel_writer.core.anti_patterns import (
     AntiPattern,

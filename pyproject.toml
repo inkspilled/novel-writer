@@ -19,6 +19,9 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
+    "pytest>=8.0",
+    "pytest-cov>=5.0",
+    "ruff>=0.6.0",
     "pyinstaller>=6.0",
     "pillow>=10.0",
 ]
@@ -28,3 +31,22 @@ novel-writer = "novel_writer.app:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/novel_writer"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 120
+
+[tool.ruff.lint]
+# 起步只启用高价值、低误报的规则；随着历史代码清理再逐步扩展。
+select = ["E9", "F63", "F7", "F82", "F401", "F541", "F841"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.coverage.run]
+branch = true
+source = ["src/novel_writer"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true

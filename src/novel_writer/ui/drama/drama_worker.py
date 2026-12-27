@@ -20,23 +20,24 @@ from ...core.agents.base import AgentConfig, BaseAgent
 from ...core.drama import DramaStore, parse_storyboard_output
 from ...core.drama_context import (
     ADAPT_DOC_BUDGET, STORYBOARD_BUDGET, parse_character_names, slice_bible,
-    truncate, compress_script,
+    truncate, compress_script, plan_digest,
 )
 from ...core.drama_records import clear_failures, record_failure
 from ...core.llm.base import BaseLLM
 from ...core.drama_adaptation import AdaptiveDramaRunner
 from ...core.logger import get_logger
 from .production_worker import ProductionWorkerMixin, PRODUCTION_TASKS
+from .novel_worker import NovelWorkerMixin
 
 logger = get_logger(__name__)
 
 # 需要大模型的任务（assets 是本地规则提取，llm 可为 None）
 NEEDS_LLM_TASKS = ("full", "adapt", "segment", "storyboard", "keyframes", "production",
                    "story_review", "frame_images", "frame_review", "submit_review",
-                   "reference", "final_review", "retro", "asset_images", "asset_prompt_rewrite")
+                   "reference", "final_review", "retro", "asset_images", "asset_prompt_rewrite", "novel_prep")
 
 
-class DramaAIWorker(ProductionWorkerMixin, QThread):
+class DramaAIWorker(NovelWorkerMixin, ProductionWorkerMixin, QThread):
     """顺序执行短剧任务；每章/每集一次模型调用，支持停止。
 
     各任务方法只返回 summary，由 _run() 统一 emit finished_ok；
@@ -127,7 +128,9 @@ class DramaAIWorker(ProductionWorkerMixin, QThread):
 
     async def _run(self):
         try:
-            if self.task in PRODUCTION_TASKS:
+            if self.task == "novel_prep":
+                summary = await self._run_novel_prep()
+            elif self.task in PRODUCTION_TASKS:
                 summary = await self._production_task()
             elif self.task == "full":
                 summary = await self._run_full()
@@ -374,13 +377,22 @@ class DramaAIWorker(ProductionWorkerMixin, QThread):
 
     # ── 首尾帧提示词（LLM）──
 
-    def _asset_hints(self, limit: int = 12) -> str:
+    def _asset_hints(self, limit: int = 12, episode: int = 0) -> str:
         """把正典人物外观压成一句提示，帮模型写首尾帧时保持长相。"""
         hints = []
         for ent in self.store.canon_entities(("character",))[:limit]:
             summary = str(ent.get("summary") or "").strip()
             if summary:
                 hints.append(f"{ent['name']}：{summary[:60]}")
+        number = episode or self.current_episode
+        script = self.store.load_script(number) if number else ""
+        for asset in self.store.load_assets():
+            if asset.get("notes") and asset.get("source") == "novel":
+                if script and asset["name"] not in script:
+                    continue
+                hints.append(f"{asset['kind']}·{asset['name']}：{asset['notes'][:800]}")
+                if len(hints) >= 24:
+                    break
         return "；".join(hints)
 
     async def _run_keyframes(self) -> str:
@@ -402,7 +414,6 @@ class DramaAIWorker(ProductionWorkerMixin, QThread):
         series = self.store.load_series()
         style = str(series.get("style") or "")
         palette = str(series.get("palette") or "")
-        hints = self._asset_hints()
         agent = self._make_agent(
             "首尾帧师",
             "你是短剧分镜师。为每个镜头写首帧/尾帧/中间动作，严格只输出 JSON。",
@@ -420,7 +431,7 @@ class DramaAIWorker(ProductionWorkerMixin, QThread):
             )
             shots = self.store.load_storyboard(number)["shots"]
             prompt = build_keyframe_prompt(
-                number, shots, style=style, palette=palette, asset_hints=hints
+                number, shots, style=style, palette=palette, asset_hints=self._asset_hints(episode=number)
             )
             try:
                 text, usage, elapsed = await self._ask(
@@ -583,8 +594,29 @@ class DramaAIWorker(ProductionWorkerMixin, QThread):
             after += len(picked)
             docs.append(f"### 已完成章节滚动摘要\n{picked}")
 
+        # 外部小说只有正文，无需先跑小说创作流程来补规划文档。
+        # 开篇样本只确定改编基调，不把未读全书的推测写成正典。
+        if not after:
+            samples = sorted(
+                (ch for ch in self.chapters if (ch.get("text") or "").strip()),
+                key=lambda ch: int(ch["number"]),
+            )[:5]
+            if samples:
+                docs.append(
+                    "### 原文开篇样本（没有规划文档或摘要）\n"
+                    "以下只提供开篇最多五章的切片，不代表已阅读全书。以导入原文为依据，"
+                    "不要凭书名或对名著的记忆补写事件、结局、人物关系。未提供的信息标为待确认；"
+                    "前三集钩子只能作为候选，后续分集读到原文后再定。"
+                )
+                for chapter in samples:
+                    raw = chapter["text"]
+                    picked = plan_digest(raw, budget=1000, known_names=known)
+                    before += len(raw)
+                    after += len(picked)
+                    docs.append(f"#### 来源第{int(chapter['number'])}章 {chapter.get('title', '')}\n{picked}")
+
         self._context_note = (
-            f"改编材料切片：规划文档/滚动摘要 {before} 字 → 送入 {after} 字"
+            f"改编材料切片：规划文档/滚动摘要/原文样本 {before} 字 → 送入 {after} 字"
             f"（单份上限 {ADAPT_DOC_BUDGET}，出场人物 {len(known)} 个）"
         )
         info = self.project_info
@@ -614,7 +646,11 @@ class DramaAIWorker(ProductionWorkerMixin, QThread):
     def _read_planning(self, filename: str) -> str:
         path = self.store.project_dir / "planning" / filename
         try:
-            return path.read_text(encoding="utf-8") if path.exists() else ""
+            text = path.read_text(encoding="utf-8") if path.exists() else ""
+            if text.strip():
+                return text
+            from ...core.novel_drama import read_prepared_planning
+            return read_prepared_planning(self.store.project_dir, filename)
         except OSError:
             return ""
 
@@ -625,6 +661,9 @@ class DramaAIWorker(ProductionWorkerMixin, QThread):
         style = str(series.get("style") or self.project_info.get("style") or "").strip()
         palette = str(series.get("palette") or "").strip()
         visual = ""
+        hints = self._asset_hints(episode=int(episode["number"]))
+        if hints:
+            visual += "【固定视觉设定（人物外貌、服装、场景和道具必须沿用，不重新设计）】\n" + hints + "\n\n"
         from ...core.drama_production import read_state, file_digest
         from pathlib import Path
         reference = read_state(self.store.root / "review" / f"reference_ep{int(episode['number']):03d}.json")

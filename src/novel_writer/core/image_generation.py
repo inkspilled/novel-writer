@@ -5,6 +5,7 @@ from contextlib import contextmanager
 import httpx
 from .comfyui import ComfyUIClient, ComfyError, config_from_app as comfy_config
 from .logger import get_logger
+from .media_config import clean_media_section
 
 logger = get_logger(__name__)
 
@@ -37,7 +38,7 @@ def config_from_app(cfg=None):
     if cfg is None:
         from .app_config import load_config
         cfg = load_config()
-    section = dict(cfg.get("image_generation") or {})
+    section = clean_media_section(dict(cfg.get("image_generation") or {}))
     provider = section.get("provider", "comfyui")
     if provider == "comfyui":
         return {**comfy_config(cfg), "provider": "comfyui"}

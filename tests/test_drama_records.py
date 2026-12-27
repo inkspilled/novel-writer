@@ -16,7 +16,7 @@ import json
 import pytest
 
 from src.novel_writer.core.drama import (
-    FULLBODY_VIEWS, MAKEUP_VIEWS, PROP_VIEWS, DramaStore,
+    PROP_VIEWS, DramaStore,
 )
 from src.novel_writer.core.drama_records import (
     clear_failures, failures_summary, latest_record, load_failures,

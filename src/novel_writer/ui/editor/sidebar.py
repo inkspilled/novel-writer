@@ -15,6 +15,7 @@ class Sidebar(QWidget):
 
     chapter_selected = Signal(int)
     new_project_requested = Signal()
+    import_novel_requested = Signal()
     open_project_requested = Signal()
     chapter_add_requested = Signal()
 
@@ -48,6 +49,11 @@ class Sidebar(QWidget):
         layout.addLayout(btn_row)
         self.btn_new.clicked.connect(self.new_project_requested.emit)
         self.btn_open.clicked.connect(self.open_project_requested.emit)
+
+        self.btn_import = QPushButton("导入小说 · TXT / EPUB")
+        self.btn_import.setFixedHeight(32)
+        self.btn_import.clicked.connect(self.import_novel_requested.emit)
+        layout.addWidget(self.btn_import)
 
         # 章节标题
         self._section_label = QLabel(t("sidebar_chapters"))

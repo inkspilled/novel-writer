@@ -61,7 +61,7 @@ def test_panel_fan_out_and_director_fan_in(tmp_path: Path):
 
     assert panel and panel["director"]["choice"] == "林牧"
     assert len(panel["proposals"]) == 2
-    assert (tmp_path / "sim_cache" / "pov" / f"panel_1.json").exists()
+    assert (tmp_path / "sim_cache" / "pov" / "panel_1.json").exists()
     assert len(list((tmp_path / "sim_cache" / "pov").glob("*/sim_1.json"))) == 2
     # 只对 auto_sim 角色提案；路人没进入
     assert {p["_character_name"] for p in panel["proposals"]} == {"林牧", "楚夜"}

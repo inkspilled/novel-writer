@@ -107,8 +107,8 @@ def test_hundred_characters_do_not_mean_hundred_calls(tmp_path: Path):
 @pytest.fixture
 def world(tmp_path: Path):
     reg = CharacterRegistry(tmp_path)
-    lin = reg.create("林牧", chapter=1, tier=CharacterTier.CORE, auto_sim=True)
-    chu = reg.create("楚夜", chapter=1, tier=CharacterTier.CORE, auto_sim=True)
+    reg.create("林牧", chapter=1, tier=CharacterTier.CORE, auto_sim=True)
+    reg.create("楚夜", chapter=1, tier=CharacterTier.CORE, auto_sim=True)
     canon = CanonLog(tmp_path)
     secret = canon.append(seed_event(
         1, "密室", "楚夜", "楚夜在密室觉醒", ["楚夜"],

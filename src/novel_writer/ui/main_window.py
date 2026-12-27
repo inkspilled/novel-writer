@@ -43,14 +43,19 @@ class MainWindow(
     def __init__(self):
         super().__init__()
         logger.info("MainWindow 初始化")
-        self.resize(1400, 900)
-
-        # 窗口居中
+        # 初始尺寸不超过屏幕可用区域（内容最小宽度之外的安全钳制）
         screen = self.screen()
         if screen:
+            avail = screen.availableGeometry()
+            self.resize(
+                min(1400, avail.width() - 60),
+                min(900, avail.height() - 60),
+            )
             geo = self.frameGeometry()
-            geo.moveCenter(screen.availableGeometry().center())
+            geo.moveCenter(avail.center())
             self.move(geo.topLeft())
+        else:
+            self.resize(1400, 900)
 
         self.config = _load_app_config()
         set_language(self.config.get("language", "zh"))
@@ -142,6 +147,7 @@ class MainWindow(
 
         self.sidebar.chapter_selected.connect(self._on_chapter_selected)
         self.sidebar.new_project_requested.connect(self._new_project)
+        self.sidebar.import_novel_requested.connect(self._import_novel)
         self.sidebar.open_project_requested.connect(self._open_project)
         self.sidebar.chapter_add_requested.connect(self._add_chapter)
         self.editor.content_changed.connect(self._on_content_changed)

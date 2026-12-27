@@ -1,5 +1,5 @@
 """视频生成 API 配置（ComfyUI 视频工作流）。"""
-from copy import deepcopy
+from ...core.media_config import clean_media_config
 import json
 from pathlib import Path
 from urllib.parse import urlparse
@@ -13,16 +13,14 @@ from PySide6.QtWidgets import (
 class VideoDialog(QDialog):
     def __init__(self, config, parent=None):
         super().__init__(parent)
-        self.config = deepcopy(config)
-        if isinstance(self.config.get("video_generation"), dict):
-            self.config["video_generation"].pop("price_per_second", None)
+        self.config = clean_media_config(config)
         self.setWindowTitle("视频生成 API")
         self.setMinimumWidth(560)
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel("把首尾帧与提示词交给视频服务。"))
         form = QFormLayout()
         layout.addLayout(form)
-        cfg = config.get("video_generation") or {}
+        cfg = self.config.get("video_generation") or {}
         self.provider = QComboBox()
         self.provider.addItem("ComfyUI 视频工作流", "comfyui")
         self.provider.addItem("Seedance（火山方舟）", "seedance")
@@ -161,4 +159,4 @@ class VideoDialog(QDialog):
         self.accept()
 
     def get_config(self):
-        return self.config
+        return clean_media_config(self.config)

@@ -252,7 +252,7 @@ def test_drama_mode_dialog_modes_and_scope(qapp):
 
     dialog = DramaModeDialog(storyboard_all_label="全部集（3 集有剧本，逐集调用模型）")
     combo = dialog._mode_combo
-    assert [combo.itemData(i) for i in range(combo.count())] == ["full", "production"]
+    assert [combo.itemData(i) for i in range(combo.count())] == ["full", "production", "novel_prep"]
     dialog._advanced.setChecked(True)
     tasks = [combo.itemData(i) for i in range(combo.count())]
     assert {"production", "preflight", "story_review", "frame_images", "submit_review", "post", "final_review"} <= set(tasks)
@@ -286,7 +286,7 @@ def test_drama_mode_dialog_modes_and_scope(qapp):
         assert not scope_visible()
         assert dialog.get_result() == (task, "all")
     dialog._advanced.setChecked(False)
-    assert combo.count() == 2
+    assert combo.count() == 3
     assert dialog.get_result()[0] == "full"
     dialog.close()
 

@@ -9,4 +9,5 @@ __all__ = [
     "CanonEvent", "CanonLog", "seed_event",
     "apply_percept_payload", "build_percept_prompt", "extract_percepts",
     "project_world_state", "ChapterSealedError", "is_sealed", "seal_chapter",
+    "latest_revision", "write_revision",
 ]

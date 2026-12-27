@@ -13,7 +13,7 @@ from PIL import Image
 from src.novel_writer.core.drama import DramaStore
 from src.novel_writer.core.drama_library import (
     apply_match, asset_view_paths, donate, find_entry, judge_library_donations,
-    judge_library_matches, load_catalog, local_match, _complete_views,
+    judge_library_matches, load_catalog, local_match,
 )
 from src.novel_writer.core.llm.base import LLMResponse
 

@@ -10,6 +10,7 @@ from typing import AsyncIterator
 from ..llm.base import BaseLLM, LLMMessage, LLMResponse, ThinkingMode
 from ..llm.usage import parse_stream_usage
 from ..logger import get_logger
+from ..token_estimate import estimate_tokens
 
 logger = get_logger(__name__)
 
@@ -51,20 +52,13 @@ def current_call_meta() -> dict:
     return _CALL_META.get() or {}
 
 # 历史消息 token 预算：超限从最旧轮次开始丢弃（防御长对话场景，
-# 与 workflow/context.estimate_tokens 同一启发式口径；本地实现避免循环导入）
+# 与 workflow/context 同一来源 core/token_estimate，2026-12-27 起整体 ×0.75 校准）
 HISTORY_TOKEN_BUDGET = 24_000
 
 
 def _estimate_messages_tokens(messages: list[LLMMessage]) -> int:
-    # 与 workflow/context.estimate_tokens 同口径：中文≈1.5/字，英文单词≈1.3
-    import re
-    total = 0
-    for m in messages:
-        content = m.content or ""
-        cn = sum(1 for c in content if '\u4e00' <= c <= '\u9fff')
-        en_words = len(re.findall(r'[a-zA-Z]+', content))
-        total += int(cn * 1.5 + en_words * 1.3)
-    return total
+    """逐条消息调用统一估算 helper（每条分别 int 截断后求和）。"""
+    return sum(estimate_tokens(m.content or "") for m in messages)
 
 
 @dataclass

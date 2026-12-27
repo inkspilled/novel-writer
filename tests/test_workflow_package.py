@@ -181,7 +181,8 @@ class TestCompressContext:
         rag = _cn_part("=== RAG 检索结果 ===\n", 600)
         chapter = _cn_part("=== 第3章 ===\n", 600)
         summary = _cn_part("=== 章节概要 ===\n", 100)
-        result = compress_context([rag, chapter, summary], max_tokens=1500)
+        # 校准后三者合计≈1474 tokens，1125 才会触发丢弃
+        result = compress_context([rag, chapter, summary], max_tokens=1125)
         joined = "\n\n".join(result)
         assert "=== RAG" not in joined      # 最先裁剪
         assert "=== 第3章" in joined        # 章节全文保留
@@ -200,7 +201,8 @@ class TestCompressContext:
         """裁剪优先级：规划文档先于章节概要被裁剪（概要更靠近末位）。"""
         planning = _cn_part("=== 规划文档（摘要）===\n", 600)
         summary = _cn_part("=== 章节概要 ===\n", 600)
-        result = compress_context([planning, summary], max_tokens=1200)
+        # 校准后阶段一缩量完≈1027 tokens，1000 才会进入阶段二按优先级丢规划
+        result = compress_context([planning, summary], max_tokens=1000)
         joined = "\n\n".join(result)
         assert "=== 规划文档" not in joined
         assert "=== 章节概要" in joined

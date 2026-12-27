@@ -42,9 +42,12 @@ def latest_revision(project_dir: Path, chapter: int, index: dict | None = None) 
         p = versions_dir(project_dir) / rel
         if p.exists():
             return p
-    # 索引丢失时按 mtime 兜底
+    # Windows 连续写入可能得到相同 mtime；再按文件名中的写入时间排序。
     files = list(versions_dir(project_dir).glob(f"{chapter}_*.txt"))
-    return max(files, key=lambda p: p.stat().st_mtime) if files else None
+    def order(path):
+        stamp = path.stem.split("_", 2)[1]
+        return (path.stat().st_mtime_ns, int(stamp) if stamp.isdigit() else 0, path.name)
+    return max(files, key=order) if files else None
 
 
 def write_revision(
@@ -59,7 +62,7 @@ def write_revision(
     versions = versions_dir(project_dir)
     versions.mkdir(parents=True, exist_ok=True)
     digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
-    name = f"{chapter}_{int(time.time() * 1000)}_{digest[:8]}.txt"
+    name = f"{chapter}_{time.time_ns()}_{digest[:8]}.txt"
     path = versions / name
     project_io.write_md(path, content)
 

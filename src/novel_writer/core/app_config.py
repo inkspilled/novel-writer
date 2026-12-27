@@ -13,6 +13,7 @@ import tempfile
 from pathlib import Path
 
 from .logger import get_logger
+from .media_config import clean_media_config
 from .runtime_paths import (
     RuntimeDirs,
     bundle_dir,
@@ -80,7 +81,7 @@ def load_config() -> dict:
         return {}
     try:
         data = json.loads(CONFIG_PATH.read_text(encoding="utf-8-sig"))
-        return data if isinstance(data, dict) else {}
+        return clean_media_config(data) if isinstance(data, dict) else {}
     except (json.JSONDecodeError, OSError) as e:
         logger.warning("config.json 损坏或不可读，按空配置启动: %s", e)
         return {}
@@ -88,7 +89,7 @@ def load_config() -> dict:
 
 def save_config(config: dict) -> None:
     """原子写入用户配置到 data/config.json，并收紧文件权限（含 API Key）。"""
-    _atomic_write_text(CONFIG_PATH, json.dumps(config, ensure_ascii=False, indent=2), encoding="utf-8-sig")
+    _atomic_write_text(CONFIG_PATH, json.dumps(clean_media_config(config), ensure_ascii=False, indent=2), encoding="utf-8-sig")
     try:
         os.chmod(CONFIG_PATH, 0o600)
     except OSError:

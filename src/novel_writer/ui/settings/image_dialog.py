@@ -1,5 +1,5 @@
 """独立的图片生成服务配置。"""
-from copy import deepcopy
+from ...core.media_config import clean_media_config
 from pathlib import Path
 from urllib.parse import urlparse
 import json
@@ -11,15 +11,15 @@ from PySide6.QtWidgets import (QDialog, QVBoxLayout, QFormLayout, QLineEdit,
 class ImageDialog(QDialog):
     def __init__(self, config, parent=None):
         super().__init__(parent)
-        self.config = deepcopy(config)
+        self.config = clean_media_config(config)
         self.setWindowTitle("图片生成 API")
         self.setMinimumWidth(560)
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel("用于短剧资产中的人物、场景参考图生成。"))
         form = QFormLayout()
         layout.addLayout(form)
-        cfg = config.get("image_generation") or {}
-        comfy = config.get("comfyui") or {}
+        cfg = self.config.get("image_generation") or {}
+        comfy = self.config.get("comfyui") or {}
         self.provider = QComboBox()
         self.provider.addItem("图片 API（兼容 /images/generations）", "api")
         self.provider.addItem("ComfyUI", "comfyui")
@@ -143,4 +143,4 @@ class ImageDialog(QDialog):
         self.accept()
 
     def get_config(self):
-        return self.config
+        return clean_media_config(self.config)

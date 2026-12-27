@@ -1,0 +1,28 @@
+# Novel Writer 可复现依赖基线（pip install -c constraints.txt）
+# 实测环境：2026-12-27 / Windows / Python 3.14.6。
+# CI 仍只用 pyproject.toml 的下限测兼容；本文件用于本机复现，不是 CI 的安装来源。
+# 更新依赖后需同步此文件，并跑全量测试。
+# 只固定直接依赖与关键工具，不锁定传递依赖；CI 的 3.10 任务不加载本文件。
+#
+# 说明：pytest-cov / coverage / ruff 当前未安装在 .venv 中：
+#   - pytest-cov 7.1.0、coverage 7.18.1 在独立的临时 Windows / Python 3.14.6 venv 实测
+#     （pip show + 最小 --cov 烟测通过）；
+#   - ruff 0.16.6 取自全局 `ruff --version`。
+# 注意：pillow 13.0.0 与 coverage 7.18.1 的元数据要求 Python >=3.11，本基线不适用于 Python 3.10。
+
+# 直接运行时依赖（与 pyproject.toml [project].dependencies 对应）
+PySide6==6.12.0
+openai==3.59.0
+anthropic==2.14.0
+httpx==0.28.1
+certifi==2026.11.20
+reportlab==5.1.2
+pillow==13.0.0
+
+# 开发 / 测试 / 构建工具（与 [project.optional-dependencies].dev 对应）
+pytest==9.2.0
+pytest-cov==7.1.0
+# coverage 是 pytest-cov 的依赖，也是 CI 覆盖率门禁的关键工具，额外固定。
+coverage==7.18.1
+ruff==0.16.6
+pyinstaller==6.22.3

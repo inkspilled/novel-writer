@@ -11,14 +11,16 @@
 每个块同时产出元数据：场景序号、场景类型（对话/战斗/日常/回忆）、
 出场人物、时间线位置，供检索阶段做元数据过滤与重排。
 
-> token 估算与 ``workflow/context.estimate_tokens`` 同口径（中文≈1.5/字，
-> 英文单词≈1.3）；这里本地实现是为了避免 rag → workflow → rag 的循环导入。
+> token 估算统一来自 ``core/token_estimate.estimate_tokens``（2026-12-27 起整体
+> ×0.75 校准：中文≈1.125/字、英文单词≈0.975），避免 rag → workflow → rag 的循环导入。
 """
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
 from typing import Iterable
+
+from .token_estimate import estimate_tokens, max_chars_for_tokens
 
 # 单个场景块的 token 上限；超过后在场景内部按自然段切
 DEFAULT_MAX_CHUNK_TOKENS = 1500
@@ -28,9 +30,6 @@ DEFAULT_OVERLAP_RATIO = 0.15
 MIN_CHUNK_CHARS = 20
 # 每个块最多记录的角色数，避免元数据膨胀
 MAX_CHARACTERS_PER_CHUNK = 6
-
-_CJK_RE = re.compile(r"[\u4e00-\u9fff]")
-_WORD_RE = re.compile(r"[a-zA-Z0-9_]+")
 
 # 场景分隔符：***、---、===、◇◇◇ 等独占一行的装饰
 _SEPARATOR_RE = re.compile(r"^(?:[*＊#=＝~～\-—─_＿◇◆※·•\s]{3,})$")
@@ -81,15 +80,6 @@ class ChunkDraft:
     scene_type: str = "日常"
     characters: list[str] = field(default_factory=list)
     timeline: str = ""
-
-
-def estimate_tokens(text: str) -> int:
-    """粗略估算 token 数（与 workflow.context.estimate_tokens 同口径）。"""
-    if not text:
-        return 0
-    cn_chars = len(_CJK_RE.findall(text))
-    en_words = len(_WORD_RE.findall(text))
-    return int(cn_chars * 1.5 + en_words * 1.3)
 
 
 def _split_paragraphs(content: str) -> list[str]:
@@ -177,7 +167,7 @@ def _merge_short_scenes(scenes: list[list[str]]) -> list[list[str]]:
 
 def _hard_wrap(text: str, max_tokens: int) -> list[str]:
     """极端长段（无句号）兜底：按字符硬切，保证单块不超上限。"""
-    max_chars = max(1, int(max_tokens / 1.5))
+    max_chars = max_chars_for_tokens(max_tokens)
     return [text[i:i + max_chars] for i in range(0, len(text), max_chars)]
 
 

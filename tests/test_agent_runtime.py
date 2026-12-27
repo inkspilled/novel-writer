@@ -10,7 +10,7 @@ import pytest
 from src.novel_writer.core.agents.base import AgentConfig, BaseAgent
 from src.novel_writer.core.agents.loop import AgentLoop
 from src.novel_writer.core.agents.tools import NovelToolkit, Tool, ToolRegistry
-from src.novel_writer.core.llm.base import BaseLLM, LLMMessage, LLMResponse
+from src.novel_writer.core.llm.base import BaseLLM, LLMResponse
 from src.novel_writer.core.skills import SkillRegistry
 from src.novel_writer.core.workflow import builtin_steps as bs
 from src.novel_writer.core.workflow.definition import WorkflowStep
@@ -404,7 +404,7 @@ def test_chapter_validator_rejects_tool_markup():
 
 
 def test_model_markup_disables_tools_for_followup(tmp_path):
-    from src.novel_writer.core.agents.tools import NovelToolkit, ToolRegistry
+    from src.novel_writer.core.agents.tools import ToolRegistry
     from src.novel_writer.core.agents.loop import AgentLoop
 
     llm = FakeLLM([

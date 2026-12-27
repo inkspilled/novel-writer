@@ -29,7 +29,7 @@ novel-writer/
 ├── installer.iss                   # Inno Setup 安装包脚本
 ├── ChineseSimplified.isl           # 中文安装语言包
 ├── logo.png                        # 应用图标
-├── docs/                           # 项目文档（20 篇；完整清单与权威归属见 docs/README.md）
+├── docs/                           # 项目文档（33 篇正文；完整清单与权威归属见 docs/README.md）
 │   └── README.md                   # 唯一文档总目录（性质标签 + 权威归属）
 ├── logs/                           # 日志目录（gitignore）
 │   ├── info.log                    # INFO/DEBUG（按天滚动，100MB 上限）
@@ -277,7 +277,7 @@ MainWindow (splitter: 240 / 680 / 480)
 # 创建环境
 python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
-pip install -e .
+pip install -e ".[dev]"
 
 # 启动（三选一）
 python main.py                   # 根目录入口
@@ -291,6 +291,18 @@ python -m pytest tests/ -v
 build_installer.bat              # 一键：venv → 依赖 → ico → PyInstaller → Inno Setup
                                  # 输出 output/NovelWriter-Setup.exe
 ```
+
+### 可复现依赖（可选）
+
+当前验证过的版本基线见 [constraints.txt](constraints.txt)（实测环境：Windows / Python 3.14.6）。创建并激活 venv 后：
+
+```bash
+python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+python -m pip install -e ".[dev]" -c constraints.txt
+```
+
+`constraints.txt` 只固定直接依赖与关键工具，不锁传递依赖，用于复现已验证的本机版本；CI 矩阵仍按 `pyproject.toml` 的下限验证兼容性。升级依赖后需同时跑全量测试并更新该文件。该基线在 Python 3.14.6 实测，其他 Python 版本使用前请先确认对应平台 wheel（例如 `pillow 13.0.0`、`coverage 7.18.1` 要求 Python >= 3.11）。
 
 ## 发布约定（安装器）
 

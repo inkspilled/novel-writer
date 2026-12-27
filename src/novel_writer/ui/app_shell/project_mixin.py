@@ -105,6 +105,7 @@ class ProjectMixin:
                 if episodes_with_script else "全部集（暂无剧本）"
             ),
             full_hint=full_hint,
+            initial_task="novel_prep" if (store.project_dir / "source" / "import.json").exists() else "full",
             parent=self,
         )
         if dialog.exec() != QDialog.DialogCode.Accepted:
@@ -177,6 +178,7 @@ class ProjectMixin:
         self.drama_workspace.setEnabled(False)
         self.drama_panel.set_running(True)
         scope_labels = {
+            ("novel_prep", "all"): "全部原文章节", ("novel_prep", "current"): "当前原文章节",
             ("full", "current"): "下一集", ("full", "all"): "全部待用",
             ("segment", "current"): "下一集", ("segment", "all"): "全部待用",
             ("storyboard", "current"): "当前集", ("storyboard", "all"): "全部集",
@@ -262,6 +264,7 @@ class ProjectMixin:
                 "production": 2, "frame_images": 2, "frame_review": 2,
                 "submit_review": 2, "post": 2, "repair": 2, "final_review": 2, "asset_images": 3,
                 "library_match": 3,
+                "novel_prep": 3,
             }.get(task, 0)
             self.drama_workspace.nav.setCurrentRow(page)
         self._finish_drama_worker()
@@ -273,6 +276,12 @@ class ProjectMixin:
         self.drama_panel.append_log(f"生成失败：{error}")
         worker = self._drama_worker
         failure = worker.asset_prompt_failure if worker else None
+        if worker and worker.task == "novel_prep" and self.drama_workspace.store:
+            store = self.drama_workspace.store
+            self.drama_workspace.script_page.load(store, keep=worker.current_episode)
+            self.drama_workspace.storyboard_page.load(store, keep=worker.current_episode)
+            self.drama_workspace.assets_page.load(store)
+            self.drama_workspace.nav.setCurrentRow(3)
         if worker and (worker.task == "asset_images" or failure is not None):
             self.drama_workspace.assets_page.reload_images()
         self.drama_workspace.refresh_pipeline()
@@ -320,6 +329,26 @@ class ProjectMixin:
             self.drama_panel.set_status("正在停止…", 0)
             if not silent:
                 self.drama_panel.append_log("已请求停止，当前这一次模型调用结束后会停。")
+
+    def _import_novel(self):
+        if self._drama_busy():
+            QMessageBox.information(self, "短剧生成中", "先停止当前短剧生成，再导入小说。")
+            return
+        thread = getattr(self, "_wf_thread", None)
+        if thread is not None and thread.isRunning():
+            QMessageBox.information(self, "小说生成中", "先停止当前小说工作流，再导入小说。")
+            return
+        if self.project.title:
+            self._save_project()
+        from ..project.import_novel_dialog import ImportNovelDialog
+        dialog = ImportNovelDialog(PROJECTS_DIR, self)
+        result = dialog.exec()
+        imported_dir = dialog.project_dir
+        dialog.deleteLater()
+        if result == QDialog.DialogCode.Accepted and imported_dir:
+            self._load_project_from_dir(imported_dir)
+            self.mode_tabs.setCurrentIndex(1)
+            self.statusBar().showMessage("原著已导入。先运行「原著准备」，再使用现有短剧功能生成定妆、剧本与分镜。", 10000)
 
     def _new_project(self):
         if self._drama_busy():
@@ -554,7 +583,8 @@ class ProjectMixin:
         chapter = getattr(self.editor, "_current_chapter", None)
         if chapter is not None:
             text = self.editor.get_content()
-            # 先更新内存缓存（字数统计/断点读取都走缓存），350ms 后统一写盘
+            # 先更新内存缓存（字数统计/断点读取都走缓存），350ms 后统一写盘；
+            # 写入 _content_cache 会自动失效该章的字数缓存，其余章节直接复用缓存字数。
             chapter._content_cache = text
             self._pending_chapter = chapter
             timer = getattr(self, "_content_save_timer", None)
@@ -636,6 +666,7 @@ class ProjectMixin:
                 ch._content_path = str(item["content_path"].resolve())
                 ch._outline_path = str(item["outline_path"].resolve()) if item["outline_path"] else ""
                 # 工作流可能刚改写了磁盘正文：让下一次读取回源，避免显示旧缓存
+                # （同时自动失效该章的派生字数缓存）
                 ch._content_cache = None
             else:
                 from ...models.chapter import Chapter

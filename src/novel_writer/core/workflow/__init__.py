@@ -90,4 +90,5 @@ __all__ = [
     "compress_context",
     "estimate_tokens",
     "extract_chapter_title",
+    "refresh_builtin_workflow",
 ]

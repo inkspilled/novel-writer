@@ -1,6 +1,5 @@
 """RAG 检索回归测试：场景分块 + BM25/语义检索 + 元数据过滤 + 重排序 + 索引持久化。"""
 import base64
-import json
 import struct
 from pathlib import Path
 
@@ -124,8 +123,9 @@ class TestSceneChunking:
         paragraphs = [
             f"甲乙丙丁戊{i}。己庚辛壬癸{i}。子丑寅卯辰{i}。" for i in range(5)
         ]
+        # 校准后每段≈16 tokens，5 段合计 80 > 60，必须切分并带尾部重叠
         drafts = chunk_chapter(
-            "\n\n".join(paragraphs), chapter=1, max_tokens=100, overlap_ratio=0.15)
+            "\n\n".join(paragraphs), chapter=1, max_tokens=60, overlap_ratio=0.15)
         assert len(drafts) >= 2
         # 上一窗口的最后一句应作为下一窗口的开头重叠，防止情节断在边界
         tail_sentence = paragraphs[2].split("。")[-2] + "。"
@@ -445,4 +445,3 @@ class TestToolFastPath:
 
         r.retrieve("玄铁令", top_k=2)
         assert fake.embedded_texts  # 默认路径仍走语义召回
-

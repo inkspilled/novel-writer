@@ -21,9 +21,11 @@ from ...core.drama import (
     ASSET_COLUMNS, BIBLE_FILE, FULLBODY_VIEWS, MAKEUP_VIEWS, PROP_VIEWS,
     DramaStore, SHOT_COLUMNS, new_shot,
 )
+from ...core import project_io
 from ...core.app_config import load_config
 from ...core.drama_scene import SCENE_VIEWS
 from ...core.logger import get_logger
+from ...core.novel_drama import stale_prepared_chapters
 from ...designsystem import get_theme_colors
 from ...models.project import Project
 
@@ -58,6 +60,31 @@ def _set_table_item(table: QTableWidget, row: int, col: int, value) -> None:
     text = "" if value is None else str(value)
     item = QTableWidgetItem(text)
     table.setItem(row, col, item)
+
+
+def novel_prep_staleness_warning(stale_chapters) -> str:
+    """构造原著资料过期提示文字；没有过期章节时返回空字符串。"""
+    numbers = sorted({int(number) for number in (stale_chapters or ())})
+    if not numbers:
+        return ""
+    listed = "、".join(str(number) for number in numbers)
+    return (f"⚠ 原文已变更：第 {listed} 章的原著概要/人物/素材可能已过期，"
+            "请重新运行「原著准备」")
+
+
+def novel_prep_stale_chapters(project_dir, project=None) -> list[int]:
+    """汇总内存项目与磁盘正文，返回原著准备记录已落后的章号（升序）。"""
+    project_dir = Path(project_dir)
+    sources = []
+    if project is not None and getattr(project, "project_dir", None) == project_dir:
+        sources.append([{"number": chapter.number, "text": chapter.content or ""}
+                        for chapter in getattr(project, "chapters", [])])
+    sources.append([{"number": item["number"], "text": project_io.read_md(item["content_path"])}
+                    for item in project_io.scan_chapters(project_dir)])
+    stale = set()
+    for chapters in sources:
+        stale.update(stale_prepared_chapters(project_dir, chapters))
+    return sorted(stale)
 
 
 class _SeriesPage(QWidget):
@@ -922,7 +949,7 @@ class _AssetsPage(QWidget):
         root.addWidget(title)
         hint = QLabel(
             "资产与小说正典对应：人物取自角色卡，地点/道具取自世界状态；"
-            "「从小说导入」补登记，「生成提示词」按人物设定+题材风格拼提示词。\n"
+            "「从小说导入」补登记；导入原著可先运行「原著准备」分析并登记素材。\n"
             "人物生成四角度头肩定妆 + 全身正/侧/背三视图，场景生成 360° 环景及正反向透视，"
             "道具生成正/侧/背三视图。失败项记进清单，可只重试失败的。\n"
             "复杂场景可在「备注」填主入口、通道、前后景与固定视觉锚点。"
@@ -931,71 +958,84 @@ class _AssetsPage(QWidget):
         hint.setWordWrap(True)
         root.addWidget(hint)
 
-        bar = QHBoxLayout()
-        bar.setSpacing(8)
+        # 工具栏拆两行：15 个按钮单行最小宽度 ~1600px，会把主窗口最小宽度
+        # 撑到比屏幕还宽（QTabWidget 取所有页签最小值）。
+        bar1 = QHBoxLayout()
+        bar1.setSpacing(8)
+        bar2 = QHBoxLayout()
+        bar2.setSpacing(8)
         self.status = QLabel("")
         self.status.setStyleSheet("font-size: 11px; color: palette(placeholderText);")
-        bar.addWidget(self.status, 1)
+        bar1.addWidget(self.status, 1)
         self.btn_import = QPushButton("从小说导入")
         self.btn_import.clicked.connect(self._import_from_canon)
-        bar.addWidget(self.btn_import)
+        bar1.addWidget(self.btn_import)
         self.btn_prompts = QPushButton("生成提示词")
         prompt_menu = QMenu(self.btn_prompts)
+        prompt_menu.addAction("查看原著资料", self._show_novel_preparation)
         prompt_menu.addAction("补齐空白提示词", self._fill_prompts)
         prompt_menu.addAction("重新生成选中行", lambda: self._fill_prompts(regenerate=True))
         prompt_menu.addAction("根据上次审核重写", self._rewrite_reviewed_prompt)
         prompt_menu.addAction("编辑选中提示词", lambda: self.edit_prompt(self._selected_row()))
         self.btn_prompts.setMenu(prompt_menu)
-        bar.addWidget(self.btn_prompts)
+        bar1.addWidget(self.btn_prompts)
         self.btn_check = QPushButton("检查资产")
         self.btn_check.clicked.connect(self._check_assets)
-        bar.addWidget(self.btn_check)
+        bar1.addWidget(self.btn_check)
         self.btn_gen = QPushButton("生成图片")
         self.btn_gen.setObjectName("primary")
         self.btn_gen.clicked.connect(self._generate_images)
-        bar.addWidget(self.btn_gen)
+        bar1.addWidget(self.btn_gen)
         self.btn_batch = QPushButton("导出 ComfyUI 批次")
         self.btn_batch.setToolTip("把素材、提示词和填好的工作流打成自包含批次包，交给 ComfyUI 直接跑")
         self.btn_batch.clicked.connect(self._export_comfy_batch)
-        bar.addWidget(self.btn_batch)
+        bar1.addWidget(self.btn_batch)
         self.btn_import_results = QPushButton("导入生成结果")
         self.btn_import_results.setToolTip("手工跑完批次包后，把出图按文件名前缀回流进项目（画幅不对会逐张提示）")
         self.btn_import_results.clicked.connect(self._import_results)
-        bar.addWidget(self.btn_import_results)
+        bar1.addWidget(self.btn_import_results)
+
         self.btn_records = QPushButton("生成记录")
         self.btn_records.setToolTip("这张图怎么来的：工作流、seed、提示词、参考图、时间")
         self.btn_records.clicked.connect(self._show_records)
-        bar.addWidget(self.btn_records)
+        bar2.addWidget(self.btn_records)
         self.btn_library_match = QPushButton("匹配公用库")
         self.btn_library_match.setToolTip("AI 判定选中的原创/手工资产能否直接复用跨项目公用素材库"
                                           "（没配模型时按名称匹配）；复用不出图，仍需你确认")
         self.btn_library_match.clicked.connect(self._match_library)
-        bar.addWidget(self.btn_library_match)
+        bar2.addWidget(self.btn_library_match)
         self.btn_donate = QPushButton("存入公用库")
         self.btn_donate.setToolTip("把选中资产的成组参考图回存跨项目公用素材库，"
                                    "其他项目就能复用（不成组会提示先补齐）")
         self.btn_donate.clicked.connect(self._donate_library)
-        bar.addWidget(self.btn_donate)
+        bar2.addWidget(self.btn_donate)
         self.btn_add = QPushButton("＋ 资产")
         self.btn_add.clicked.connect(self._add_asset)
-        bar.addWidget(self.btn_add)
+        bar2.addWidget(self.btn_add)
         self.btn_del = QPushButton("删除")
         self.btn_del.setObjectName("danger")
         self.btn_del.clicked.connect(self._delete_assets)
-        bar.addWidget(self.btn_del)
+        bar2.addWidget(self.btn_del)
         self.btn_preview = QPushButton("预览图片")
         self.btn_preview.setEnabled(False)
         self.btn_preview.setToolTip("查看人物定妆照、场景环景或道具参考图")
         self.btn_preview.clicked.connect(lambda: self._open_asset_image(self._selected_row()))
-        bar.addWidget(self.btn_preview)
+        bar2.addWidget(self.btn_preview)
         self.btn_open = QPushButton("打开资产目录")
         self.btn_open.clicked.connect(self._open_dir)
-        bar.addWidget(self.btn_open)
+        bar2.addWidget(self.btn_open)
         self.btn_save = QPushButton("保存")
         self.btn_save.setObjectName("primary")
         self.btn_save.clicked.connect(lambda: self.save())
-        bar.addWidget(self.btn_save)
-        root.addLayout(bar)
+        bar2.addWidget(self.btn_save)
+
+        bar_host = QWidget()
+        bar_layout = QVBoxLayout(bar_host)
+        bar_layout.setContentsMargins(0, 0, 0, 0)
+        bar_layout.setSpacing(6)
+        bar_layout.addLayout(bar1)
+        bar_layout.addLayout(bar2)
+        root.addWidget(bar_host)
 
         self.table = QTableWidget(0, len(ASSET_COLUMNS))
         self.table.setHorizontalHeaderLabels([label for _key, label in ASSET_COLUMNS])
@@ -1219,6 +1259,42 @@ class _AssetsPage(QWidget):
         self.status.setText("已标记重做。点击「生成图片」继续。")
 
     # ── 与小说正典 / ComfyUI ──
+
+    def _show_novel_preparation(self) -> None:
+        if self._store is None:
+            return
+        path = self._store.root / "novel_prep" / "overview.md"
+        if not path.is_file():
+            self.status.setText("请先在执行模式中运行「原著准备」。")
+            return
+        stale_chapters = []
+        try:
+            project = getattr(self.window(), "project", None)
+            stale_chapters = novel_prep_stale_chapters(self._store.project_dir, project)
+        except Exception as error:  # 过期提示是附加信息，检查失败不影响查看资料
+            logger.warning("检查原著资料是否过期失败: %s", error)
+        dialog = QDialog(self)
+        dialog.setWindowTitle("原著资料 · 剧情、人物关系与素材依据")
+        dialog.resize(860, 650)
+        layout = QVBoxLayout(dialog)
+        warning = novel_prep_staleness_warning(stale_chapters)
+        if warning:
+            banner = QLabel(warning)
+            banner.setObjectName("novelPrepStaleWarning")
+            banner.setWordWrap(True)
+            banner.setStyleSheet(
+                "QLabel { background-color: #8a4b00; color: #fff4d6;"
+                " border: 1px solid #f0ad4e; border-radius: 6px;"
+                " padding: 10px 12px; font-size: 14px; font-weight: 600; }"
+            )
+            layout.addWidget(banner)
+        viewer = QPlainTextEdit(path.read_text(encoding="utf-8"))
+        viewer.setReadOnly(True)
+        layout.addWidget(viewer)
+        close = QPushButton("关闭")
+        close.clicked.connect(dialog.accept)
+        layout.addWidget(close)
+        dialog.exec()
 
     def _import_from_canon(self) -> None:
         if self._store is None:
@@ -1749,6 +1825,9 @@ class DramaWorkspace(QWidget):
         )
         hl.addWidget(self.badge)
         hl.addStretch()
+        self.btn_environment = QPushButton("制作环境检查")
+        self.btn_environment.clicked.connect(self._check_environment)
+        hl.addWidget(self.btn_environment)
         self.btn_save_all = QPushButton("保存全部")
         self.btn_save_all.setObjectName("primary")
         self.btn_save_all.clicked.connect(lambda: self.save_all())
@@ -1957,6 +2036,10 @@ class DramaWorkspace(QWidget):
         window = self.window()
         if hasattr(window, "_start_drama_worker"):
             window._start_drama_worker("video_recover", "all")
+
+    def _check_environment(self) -> None:
+        from .readiness_dialog import ReadinessDialog
+        ReadinessDialog(self.window(), self).exec()
 
     def _check_episodes(self) -> None:
         if self.store is None:

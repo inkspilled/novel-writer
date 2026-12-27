@@ -355,6 +355,31 @@ def test_adapt_prompt_includes_rolling_summary(qapp, tmp_path):
     assert "夺回家产" in prompt
 
 
+def test_adapt_imported_novel_uses_bounded_opening_samples(qapp, tmp_path):
+    chapters = [{"number": i, "title": f"第{i}回", "text": f"原文线索{i}：" + "风吹过街道。" * 800}
+                for i in range(1, 8)]
+    worker, _, _, _, _ = _worker(tmp_path, "adapt", chapters=chapters)
+    prompt = worker._adapt_prompt()
+    assert "原文开篇样本" in prompt
+    assert "原文线索1" in prompt
+    assert "原文线索5" in prompt
+    assert "原文线索6" not in prompt
+    assert "不要凭书名" in prompt
+    assert "不代表已阅读全书" in prompt
+    assert len(prompt) < 9000
+
+
+def test_adapt_with_planning_does_not_add_raw_opening(qapp, tmp_path):
+    planning = tmp_path / "planning"
+    planning.mkdir()
+    (planning / "大纲.md").write_text("已有剧情大纲。", encoding="utf-8")
+    worker, _, _, _, _ = _worker(tmp_path, "adapt", chapters=[
+        {"number": 1, "title": "第一回", "text": "不应重复读入的原文"}])
+    prompt = worker._adapt_prompt()
+    assert "已有剧情大纲" in prompt
+    assert "不应重复读入的原文" not in prompt
+
+
 class _ResumeFlowLLM(FakeLLM):
     """全流程用：分集规划 / 剧本 / 分镜各回各的。"""
 
@@ -417,7 +442,6 @@ def test_full_flow_skips_finished_and_only_fills_gaps(qapp, tmp_path):
     worker.run()
 
     assert ok and not failed, failed
-    logs = "\n".join(worker.llm.calls)
     assert len(worker.llm.calls) == 3  # 分集规划 + 剧本 + 新一集分镜
 
     # 圣经没被覆盖

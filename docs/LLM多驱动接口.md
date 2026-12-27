@@ -79,8 +79,9 @@ class BaseLLM:
   向导等 UI 消费方只认 thinking/text。
 - **工作流流式分支**（正文写作）从 `agent.last_stream_usage` 取 usage 记账并填入
   `LLMResponse`——正文是全书最贵的一次调用，此前流式分支完全不进统计。
-- journal 的 `step_end` 额外带 `est_tokens`（汉字×1.5 启发式对 context+prompt+
-  system 的估算），与真实 `usage.prompt_tokens` 同条对比，用于校准估算系数（H2）。
+- journal 的 `step_end` 额外带 `est_tokens`（`core/token_estimate.py` 单一来源：未校准
+  `汉字×1.5 + 英文单词×1.3`，2026-12-27 起整体 ×0.75；对 context+prompt+system 的估算），
+  与真实 `usage.prompt_tokens` 同条对比，用于复核估算系数（H2；仅 21 次调用、单样本，仍待更多样本）。
 
 `model=` 是**单次调用**的模型覆盖（同 provider/base_url 下的另一个模型）：步骤级快模型、
 AgentLoop 的每轮工具调用都走它；不传则用客户端构造时的主模型。思考方言按实际模型推断。

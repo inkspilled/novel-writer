@@ -1,7 +1,6 @@
 """离线缓存模拟器回归：组装可跑、行数正确、命中占比合法。"""
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 
 import pytest
@@ -130,4 +129,3 @@ def test_p1_layout_adds_l1_and_raises_hit(tmp_path):
     assert p1_ch.in_tokens > base_ch.in_tokens  # L1 全文进输入
     assert p1_ch.hit_tokens > base_ch.hit_tokens  # L1 跨章命中
     assert sum(r.hit_tokens for r in p1) > sum(r.hit_tokens for r in baseline)
-

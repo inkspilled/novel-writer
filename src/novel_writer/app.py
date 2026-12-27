@@ -8,10 +8,11 @@ from pathlib import Path
 os.environ['SHIBOKEN_DISABLE_FEATURE_IMPORT_CHECK'] = '1'
 
 # PySide6 导入前：预导入 openai，避免 shiboken 拦截
+# 这些导入用于预加载依赖，需保留；noqa 仅抑制未使用导入告警。
 try:
-    import anyio
-    import httpx
-    import openai
+    import anyio  # noqa: F401
+    import httpx  # noqa: F401
+    import openai  # noqa: F401
 except ImportError:
     pass
 

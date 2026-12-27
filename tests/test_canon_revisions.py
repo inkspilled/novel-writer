@@ -54,7 +54,7 @@ def test_latest_revision_returns_indexed_newest(tmp_path):
 
 def test_latest_revision_falls_back_to_mtime_when_index_lost(tmp_path):
     write_revision(tmp_path, 7, "旧版内容")
-    newest = write_revision(tmp_path, 7, "新版内容")
+    write_revision(tmp_path, 7, "新版内容")
 
     index_path = tmp_path / "chapters" / "versions" / "index.json"
     index_path.unlink()
@@ -65,6 +65,18 @@ def test_latest_revision_falls_back_to_mtime_when_index_lost(tmp_path):
 
 def test_latest_revision_none_when_nothing_exists(tmp_path):
     assert latest_revision(tmp_path, 9) is None
+
+
+def test_same_mtime_uses_creation_stamp_when_index_is_lost(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    stamps = iter((1796434533000000000, 1796434533000000001))
+    monkeypatch.setattr("src.novel_writer.core.canon.revisions.time", SimpleNamespace(time_ns=lambda: next(stamps)))
+    first = write_revision(tmp_path, 7, "旧版")
+    second = write_revision(tmp_path, 7, "新版")
+    for path in (first, second):
+        os.utime(path, ns=(1700000000000000000, 1700000000000000000))
+    (tmp_path / "chapters" / "versions" / "index.json").unlink()
+    assert latest_revision(tmp_path, 7) == second
 
 
 def test_explicit_index_with_missing_file_falls_back(tmp_path):

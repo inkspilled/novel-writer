@@ -12,6 +12,7 @@ from typing import Any
 import httpx
 
 from .logger import get_logger
+from .media_config import clean_media_section
 from .seedance_tasks import SeedanceTasks
 
 logger = get_logger(__name__)
@@ -77,7 +78,7 @@ def config_from_app(cfg: dict | None = None) -> dict[str, Any]:
         "fps": int(section.get("fps") or 24),
         "length": float(section.get("length") or 3.0),
         "prompt_suffix": str(section.get("prompt_suffix") or ""),
-        "extra_parameters": section.get("extra_parameters") or {},
+        "extra_parameters": clean_media_section(section.get("extra_parameters") or {}),
     }
 
 
@@ -132,7 +133,7 @@ def build_payload(
             "role": "last_frame",
         })
     payload: dict[str, Any] = {"model": model, "content": content}
-    parameters = dict(extra_parameters or {})
+    parameters = clean_media_section(dict(extra_parameters or {}))
     if resolution:
         parameters["resolution"] = resolution
     if ratio:

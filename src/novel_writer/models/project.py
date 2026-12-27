@@ -65,6 +65,7 @@ class Project:
         return char
 
     def total_words(self) -> int:
+        """全书字数：逐章读取 O(1) 的字数缓存，复杂度只和章节数相关。"""
         return sum(ch.word_count() for ch in self.chapters)
 
     # ── 持久化 ──

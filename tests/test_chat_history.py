@@ -4,8 +4,6 @@ UI 聊天面板的持久化路径：save 全量覆盖、load 按 id 顺序读出
 """
 from __future__ import annotations
 
-from pathlib import Path
-
 from src.novel_writer.core.chat_history import ChatHistory
 
 

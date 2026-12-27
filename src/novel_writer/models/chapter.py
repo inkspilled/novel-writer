@@ -28,6 +28,15 @@ class Chapter:
     # 内存缓存：None 表示尚未从磁盘加载
     _content_cache: str | None = field(default=None, repr=False, compare=False)
     _outline_cache: str | None = field(default=None, repr=False, compare=False)
+    # 字数是正文的派生值：随 _content_cache 的写入失效，避免每次击键重扫全书
+    _word_count_cache: int | None = field(default=None, init=False, repr=False, compare=False)
+
+    def __setattr__(self, name: str, value) -> None:
+        # _content_cache 无论由 content setter、编辑器防抖缓存还是 reload 写入，
+        # 只要正文变了，派生的字数缓存就必须一起失效。
+        if name == "_content_cache":
+            object.__setattr__(self, "_word_count_cache", None)
+        object.__setattr__(self, name, value)
 
     # ── 内容读写（文件 IO + 内存缓存）──
 
@@ -95,5 +104,8 @@ class Chapter:
         pass
 
     def word_count(self) -> int:
+        if self._word_count_cache is not None and self._content_cache is not None:
+            return self._word_count_cache
         text = self.content
-        return len(text.replace(" ", "").replace("\n", ""))
+        self._word_count_cache = len(text.replace(" ", "").replace("\n", ""))
+        return self._word_count_cache

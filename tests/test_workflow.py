@@ -2,9 +2,7 @@
 import pytest
 from src.novel_writer.core.workflow import (
     WorkflowMode, ContextTier, WorkflowStep, WorkflowDef,
-    WorkflowRunner, WorkflowError, build_workflow,
-    DEFAULT_WORKFLOW, CONTINUE_WORKFLOW, VALIDATE_WORKFLOW,
-    STEP_CONTEXT_TIERS
+    WorkflowRunner, build_workflow, STEP_CONTEXT_TIERS
 )
 
 

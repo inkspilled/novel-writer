@@ -13,6 +13,7 @@ from ...designsystem import get_theme_colors
 _MAIN_MODES = (
     ("full", "准备剧本与分镜"),
     ("production", "制作本集视频"),
+    ("novel_prep", "原著准备 · 剧情、人物与素材"),
 )
 _ADVANCED_MODES = (
     (
@@ -31,9 +32,10 @@ _ADVANCED_MODES = (
         ("preflight", "开工自检"), ("reference", "参考片分析"), ("sketch", "色块草图与色表"),
     ),
 )
-_SCOPED_TASKS = {"full", "segment", "storyboard", "keyframes"}
+_SCOPED_TASKS = {"full", "segment", "storyboard", "keyframes", "novel_prep"}
 
 _HINTS = {
+    "novel_prep": "逐章读取原文，整理剧情因果和人物关系，提取人物外貌、场景、重要道具；缺少的外观另标为本剧设计。生成章概要并登记到现有资产，供正常短剧流程使用。已定妆及人工设定保留。",
     "production": "对当前集完成制作；自动补齐缺少的剧本、分镜、定妆照和首尾帧。审核不通过即停，"
                   "故事和画风确认后继续。每镜逐一提交，已完成且材料未变的跳过。",
     "preflight": "只检查环境并导出开工报告，不生成图片或视频。",
@@ -61,7 +63,7 @@ _HINTS = {
 class DramaModeDialog(QDialog):
     """短剧「执行模式」对话框,返回 (task, scope)。"""
 
-    def __init__(self, storyboard_all_label: str = "全部集", full_hint: str = "", parent=None):
+    def __init__(self, storyboard_all_label: str = "全部集", full_hint: str = "", parent=None, initial_task="full"):
         super().__init__(parent)
         self.setWindowTitle("短剧工作流")
         self.setMinimumWidth(420)
@@ -116,7 +118,10 @@ class DramaModeDialog(QDialog):
         btn_row.addWidget(btn_ok)
         layout.addLayout(btn_row)
 
-        self._on_mode_changed(0)
+        self._mode_combo.setCurrentIndex(max(0, self._mode_combo.findData(initial_task)))
+        self._on_mode_changed(self._mode_combo.currentIndex())
+        if initial_task == "novel_prep":
+            self.radio_all.setChecked(True)
 
     def _show_advanced(self, show: bool) -> None:
         combo = self._mode_combo
@@ -171,7 +176,11 @@ class DramaModeDialog(QDialog):
         self._hint_label.setText(hint)
         if not has_scope:
             return
-        if task in ("full", "segment"):
+        if task == "novel_prep":
+            self._scope_group.setTitle("原文分析范围")
+            self.radio_current.setText("当前原文章节（先检查准备效果）")
+            self.radio_all.setText("全部原文章节（跳过已完成，可中断续跑）")
+        elif task in ("full", "segment"):
             self._scope_group.setTitle("分集范围")
             self.radio_current.setText("生成下一集(最多读5章,剩余素材顺延)")
             self.radio_all.setText("持续分集(处理全部待用正文,可随时停止)")

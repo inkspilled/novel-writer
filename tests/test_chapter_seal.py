@@ -3,10 +3,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
-
 from src.novel_writer.core.canon.seal import (
-    ChapterSealedError, is_sealed, seal_chapter, sealed_info,
+    is_sealed, seal_chapter, sealed_info,
 )
 
 

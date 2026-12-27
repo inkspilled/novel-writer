@@ -750,8 +750,8 @@ class WorkflowRunner:
                 if m:
                     prompt += build_title_constraint(m.group(2))
 
-        # H2 观测：同一调用同时记 est_tokens（汉字×1.5 启发式）与真实
-        # prompt_tokens（usage 归一化），比值写进 journal，用于校准估算系数
+        # H2 观测：同一调用同时记 est_tokens（core/token_estimate，2026-12-27 起
+        # ×0.75 校准）与真实 prompt_tokens（usage 归一化），比值写进 journal，用于复核估算系数
         self._pending_est_tokens = (
             estimate_tokens(context)
             + estimate_tokens(prompt)

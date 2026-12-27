@@ -19,21 +19,12 @@ from ..memory import LOOP_OVERDUE_URGENCY, MemoryScratchpad, loop_urgency
 from ..narrative_voice import build_voice_constraint
 from ..rag import BM25Index, Chunk, get_retriever
 from ..reading_power import ReadingPowerTracker
+from ..token_estimate import estimate_tokens
 from ..world_state import WorldState
 from ..logger import get_logger
 from .prompts import build_character_constraint
 
 logger = get_logger(__name__)
-
-
-def estimate_tokens(text: str) -> int:
-    """粗略估算 token 数：中文字符≈1.5，英文单词≈1.3。"""
-    if not text:
-        return 0
-    cn_chars = sum(1 for c in text if '\u4e00' <= c <= '\u9fff')
-    # 英文单词：连续的 ASCII 字符序列
-    en_words = len(re.findall(r'[a-zA-Z]+', text))
-    return int(cn_chars * 1.5 + en_words * 1.3)
 
 
 # 上下文 token 预算（留空间给 system prompt + 输出）
